@@ -42,6 +42,13 @@ public struct OllamaProvider: LLMProvider {
         var message: Message?
         var done: Bool?
         var error: String?
+        // Statistiques présentes sur la dernière ligne (durées en nanosecondes).
+        var total_duration: Int64?
+        var load_duration: Int64?
+        var prompt_eval_count: Int?
+        var prompt_eval_duration: Int64?
+        var eval_count: Int?
+        var eval_duration: Int64?
     }
 
     struct TagsResponse: Decodable {
@@ -65,8 +72,14 @@ public struct OllamaProvider: LLMProvider {
 
     /// Décode une ligne NDJSON. Renvoie le fragment de texte (éventuellement vide) et l'indicateur de fin.
     static func parseChunk(_ line: String, model: String) throws -> (text: String, done: Bool) {
+        let (text, stats) = try parseLine(line, model: model)
+        return (text, stats != nil)
+    }
+
+    /// Décode une ligne NDJSON ; `stats` n'est renseigné que sur la dernière ligne (`done: true`).
+    static func parseLine(_ line: String, model: String) throws -> (text: String, stats: OllamaGenerationStats?) {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return ("", false) }
+        guard !trimmed.isEmpty else { return ("", nil) }
         let chunk: ChatChunk
         do {
             chunk = try JSONDecoder().decode(ChatChunk.self, from: Data(trimmed.utf8))
@@ -79,21 +92,54 @@ public struct OllamaProvider: LLMProvider {
             }
             throw LLMError.provider(message)
         }
-        return (chunk.message?.content ?? "", chunk.done ?? false)
+        guard chunk.done == true else { return (chunk.message?.content ?? "", nil) }
+        let stats = OllamaGenerationStats(
+            totalDuration: chunk.total_duration.map(Self.seconds),
+            loadDuration: chunk.load_duration.map(Self.seconds),
+            promptTokens: chunk.prompt_eval_count,
+            promptDuration: chunk.prompt_eval_duration.map(Self.seconds),
+            outputTokens: chunk.eval_count,
+            outputDuration: chunk.eval_duration.map(Self.seconds)
+        )
+        return (chunk.message?.content ?? "", stats)
     }
+
+    private static func seconds(_ nanoseconds: Int64) -> Double { Double(nanoseconds) / 1_000_000_000 }
 
     // MARK: LLMProvider
 
     public func streamCompletion(_ request: LLMRequest) -> AsyncThrowingStream<String, Error> {
+        let events = streamEvents(request)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await event in events {
+                        if case let .text(text) = event { continuation.yield(text) }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// Comme `streamCompletion`, avec en plus les statistiques de fin de génération
+    /// (vitesse en tokens/s, temps de chargement…), utilisées par le benchmark.
+    public func streamEvents(_ request: LLMRequest) -> AsyncThrowingStream<OllamaStreamEvent, Error> {
         let http = self.http
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     let urlRequest = try makeChatRequest(request)
                     for try await line in http.lines(for: urlRequest) {
-                        let (text, done) = try Self.parseChunk(line, model: request.model)
-                        if !text.isEmpty { continuation.yield(text) }
-                        if done { break }
+                        let (text, stats) = try Self.parseLine(line, model: request.model)
+                        if !text.isEmpty { continuation.yield(.text(text)) }
+                        if let stats {
+                            continuation.yield(.finished(stats))
+                            break
+                        }
                     }
                     continuation.finish()
                 } catch let HTTPError.status(code, body) {
@@ -110,6 +156,23 @@ public struct OllamaProvider: LLMProvider {
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// Modèles actuellement chargés en mémoire (`GET /api/ps`), avec leur occupation mémoire.
+    public func loadedModels() async throws -> [OllamaLoadedModel] {
+        var urlRequest = URLRequest(url: baseURL.appendingPathComponent("api/ps"))
+        urlRequest.timeoutInterval = 5
+        let (data, response) = try await http.data(for: urlRequest)
+        guard (200..<300).contains(response.statusCode) else {
+            throw LLMError.provider("HTTP \(response.statusCode)")
+        }
+        struct PSResponse: Decodable {
+            struct Model: Decodable { var name: String; var size: Int64?; var size_vram: Int64? }
+            var models: [Model]
+        }
+        return try JSONDecoder().decode(PSResponse.self, from: data).models.map {
+            OllamaLoadedModel(name: $0.name, sizeBytes: $0.size ?? 0, gpuBytes: $0.size_vram ?? 0)
         }
     }
 
@@ -131,4 +194,40 @@ public struct OllamaProvider: LLMProvider {
             .map { LLMModelInfo(name: $0.name, sizeBytes: $0.size) }
             .sorted { $0.name < $1.name }
     }
+}
+
+/// Événement du flux Ollama : fragment de texte, puis statistiques finales.
+public enum OllamaStreamEvent: Sendable, Equatable {
+    case text(String)
+    case finished(OllamaGenerationStats)
+}
+
+/// Statistiques renvoyées par Ollama en fin de génération (durées en secondes).
+public struct OllamaGenerationStats: Sendable, Equatable {
+    public var totalDuration: Double?
+    public var loadDuration: Double?
+    public var promptTokens: Int?
+    public var promptDuration: Double?
+    public var outputTokens: Int?
+    public var outputDuration: Double?
+
+    /// Vitesse de génération en tokens par seconde.
+    public var outputTokensPerSecond: Double? {
+        guard let outputTokens, let outputDuration, outputDuration > 0 else { return nil }
+        return Double(outputTokens) / outputDuration
+    }
+
+    /// Vitesse de lecture du prompt en tokens par seconde.
+    public var promptTokensPerSecond: Double? {
+        guard let promptTokens, let promptDuration, promptDuration > 0 else { return nil }
+        return Double(promptTokens) / promptDuration
+    }
+}
+
+/// Modèle chargé en mémoire par Ollama.
+public struct OllamaLoadedModel: Sendable, Equatable {
+    public var name: String
+    public var sizeBytes: Int64
+    /// Partie chargée sur le GPU (sur Apple Silicon, mémoire unifiée).
+    public var gpuBytes: Int64
 }

@@ -30,6 +30,7 @@ let package = Package(
     ],
     products: [
         .executable(name: "Calliope", targets: ["CalliopeApp"]),
+        .executable(name: "calliope-bench", targets: ["CalliopeBench"]),
     ],
     dependencies: [
         // WhisperKit est désormais distribué dans le SDK open source d'Argmax.
@@ -59,6 +60,15 @@ let package = Package(
             dependencies: [
                 "CalliopeCore", "LLMService", "SearchService", "LevelService",
                 "AudioService", "STTService", "Persistence",
+            ],
+            swiftSettings: macOSOnlyCode
+        ),
+        // Outil de benchmark du jalon J0 (Ollama + WhisperKit).
+        .executableTarget(
+            name: "CalliopeBench",
+            dependencies: [
+                "CalliopeCore", "LLMService", "STTService",
+                .product(name: "WhisperKit", package: "argmax-oss-swift", condition: .when(platforms: [.macOS])),
             ],
             swiftSettings: macOSOnlyCode
         ),

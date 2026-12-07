@@ -81,4 +81,33 @@ struct OllamaProviderTests {
         let text = try await llm.complete(request)
         #expect(text == "Une réponse assez longue pour plusieurs fragments.")
     }
+
+    @Test func finalLineCarriesStatistics() async throws {
+        let http = FakeHTTPClient { _ in
+            .init(body: """
+            {"message":{"content":"Salut"},"done":false}
+            {"message":{"content":""},"done":true,"total_duration":3000000000,"load_duration":1000000000,"prompt_eval_count":50,"prompt_eval_duration":500000000,"eval_count":40,"eval_duration":2000000000}
+            """)
+        }
+        var events: [OllamaStreamEvent] = []
+        for try await event in OllamaProvider(http: http).streamEvents(request) {
+            events.append(event)
+        }
+        #expect(events.count == 2)
+        guard case let .finished(stats) = events.last else {
+            Issue.record("Statistiques absentes")
+            return
+        }
+        #expect(stats.outputTokensPerSecond == 20)
+        #expect(stats.promptTokensPerSecond == 100)
+        #expect(stats.loadDuration == 1)
+    }
+
+    @Test func loadedModelsReportMemory() async throws {
+        let http = FakeHTTPClient { _ in
+            .init(body: #"{"models":[{"name":"gemma4:12b","size":9000000000,"size_vram":9000000000}]}"#)
+        }
+        let loaded = try await OllamaProvider(http: http).loadedModels()
+        #expect(loaded == [OllamaLoadedModel(name: "gemma4:12b", sizeBytes: 9_000_000_000, gpuBytes: 9_000_000_000)])
+    }
 }
