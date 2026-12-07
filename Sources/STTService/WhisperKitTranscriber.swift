@@ -95,6 +95,11 @@ public actor WhisperKitTranscriber: SpeechToText {
         whisper = nil
     }
 
+    /// Charge un fichier audio (wav, m4a, mp3…) en échantillons 16 kHz mono.
+    public static func loadAudioFile(atPath path: String) throws -> [Float] {
+        try AudioProcessor.loadAudioAsFloatArray(fromPath: path)
+    }
+
     // MARK: Interne
 
     private func loadedPipeline() async throws -> WhisperKit {

@@ -136,9 +136,7 @@ func benchOllama() async throws {
 
 // MARK: - Whisper
 
-#if canImport(WhisperKit)
-import WhisperKit
-
+#if os(macOS)
 /// Mémoire physique utilisée par le processus (empreinte, comme dans le Moniteur d'activité).
 func processFootprintBytes() -> Int64 {
     var info = task_vm_info_data_t()
@@ -159,7 +157,7 @@ func benchWhisper() async throws {
     }
     let recommendation = ModelRecommendation.forTier(SystemInfo.current.memoryTier)
     let models = option("--models")?.split(separator: ",").map(String.init) ?? [recommendation.whisperModel]
-    let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: (audioPath as NSString).expandingTildeInPath)
+    let samples = try WhisperKitTranscriber.loadAudioFile(atPath: (audioPath as NSString).expandingTildeInPath)
     let duration = Double(samples.count) / 16_000
     print("Audio : \(format(duration)) s")
 
@@ -204,7 +202,7 @@ case "ollama":
     printSystem()
     try await benchOllama()
 case "whisper":
-    #if canImport(WhisperKit)
+    #if os(macOS)
     try await benchWhisper()
     #else
     print("Le benchmark Whisper nécessite macOS.")

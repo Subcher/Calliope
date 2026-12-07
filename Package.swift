@@ -66,10 +66,7 @@ let package = Package(
         // Outil de benchmark du jalon J0 (Ollama + WhisperKit).
         .executableTarget(
             name: "CalliopeBench",
-            dependencies: [
-                "CalliopeCore", "LLMService", "STTService",
-                .product(name: "WhisperKit", package: "argmax-oss-swift", condition: .when(platforms: [.macOS])),
-            ],
+            dependencies: ["CalliopeCore", "LLMService", "STTService"],
             swiftSettings: macOSOnlyCode
         ),
         .testTarget(
