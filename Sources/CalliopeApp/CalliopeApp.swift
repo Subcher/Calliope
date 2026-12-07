@@ -8,6 +8,7 @@
 import SwiftUI
 import SwiftData
 import CalliopeCore
+import LLMService
 import Persistence
 
 @main
@@ -15,6 +16,14 @@ struct CalliopeApp: App {
     let container: ModelContainer
 
     init() {
+        // Recopie les templates par défaut manquants (sans écraser ceux modifiés par l'utilisateur).
+        let paths = AppPaths.standard
+        let settings = paths.loadSettings()
+        let templates = TemplateStore(directory: settings.templatesDirectory ?? paths.defaultTemplatesDirectory)
+        if let seed = TemplateStore.defaultSeedDirectory() {
+            _ = try? templates.seedMissingTemplates(from: seed)
+        }
+
         do {
             container = try CalliopeStore.makeContainer()
         } catch {
