@@ -1,0 +1,73 @@
+// swift-tools-version: 6.0
+//
+// Calliope — assistant local de préparation de séances d'arts plastiques.
+//
+// Organisation en modules (voir README.md) :
+//   CalliopeCore   : types partagés, réglages, détection de la RAM, export Markdown
+//   LLMService     : protocole LLMProvider, fournisseur Ollama, templates de prompts
+//   SearchService  : protocole SearchProvider, Tavily, extraction de texte, pipeline de recherche
+//   LevelService   : adaptation d'une séance maître aux groupes de niveau
+//   AudioService   : capture micro (macOS) + détection de silence (VAD, logique pure)
+//   STTService     : protocole SpeechToText, implémentation WhisperKit (macOS)
+//   Persistence    : modèles SwiftData (macOS)
+//   CalliopeApp    : application SwiftUI (macOS)
+//
+// La logique pure compile et se teste aussi sous Linux (`swift test`) ;
+// tout ce qui dépend d'AppKit/SwiftUI/SwiftData/Core ML est protégé par #if.
+
+import PackageDescription
+
+/// Les modules qui s'appuient sur AVFoundation, WhisperKit, SwiftData et SwiftUI ne peuvent pas
+/// être compilés sous Linux : ils sont compilés en mode de langage Swift 5 (vérifications de
+/// concurrence en avertissements) pour éviter qu'une annotation `Sendable` manquante dans un SDK
+/// Apple ne bloque la compilation. La logique pure reste en mode Swift 6 strict.
+let macOSOnlyCode: [SwiftSetting] = [.swiftLanguageMode(.v5)]
+
+let package = Package(
+    name: "Calliope",
+    platforms: [
+        .macOS(.v15),
+    ],
+    products: [
+        .executable(name: "Calliope", targets: ["CalliopeApp"]),
+    ],
+    dependencies: [
+        // WhisperKit est désormais distribué dans le SDK open source d'Argmax.
+        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.1"),
+    ],
+    targets: [
+        .target(name: "CalliopeCore"),
+        .target(name: "LLMService", dependencies: ["CalliopeCore"]),
+        .target(name: "SearchService", dependencies: ["CalliopeCore", "LLMService"]),
+        .target(name: "LevelService", dependencies: ["CalliopeCore", "LLMService"]),
+        .target(name: "AudioService", dependencies: ["CalliopeCore"], swiftSettings: macOSOnlyCode),
+        .target(
+            name: "STTService",
+            dependencies: [
+                "CalliopeCore",
+                .product(
+                    name: "WhisperKit",
+                    package: "argmax-oss-swift",
+                    condition: .when(platforms: [.macOS])
+                ),
+            ],
+            swiftSettings: macOSOnlyCode
+        ),
+        .target(name: "Persistence", dependencies: ["CalliopeCore", "LevelService"], swiftSettings: macOSOnlyCode),
+        .executableTarget(
+            name: "CalliopeApp",
+            dependencies: [
+                "CalliopeCore", "LLMService", "SearchService", "LevelService",
+                "AudioService", "STTService", "Persistence",
+            ],
+            swiftSettings: macOSOnlyCode
+        ),
+        .testTarget(
+            name: "CalliopeTests",
+            dependencies: [
+                "CalliopeCore", "LLMService", "SearchService", "LevelService",
+                "AudioService", "STTService",
+            ]
+        ),
+    ]
+)

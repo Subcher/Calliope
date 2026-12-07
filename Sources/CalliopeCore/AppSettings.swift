@@ -1,0 +1,115 @@
+import Foundation
+
+/// Réglages de l'application, sérialisés en JSON dans
+/// `~/Library/Application Support/Calliope/settings.json`.
+///
+/// Les clés d'API ne sont **jamais** stockées ici : elles vont dans le Trousseau (Keychain).
+/// Les champs optionnels « nil » signifient « utiliser la recommandation automatique ».
+public struct AppSettings: Codable, Sendable, Equatable {
+    // MARK: LLM
+    /// Adresse du serveur Ollama local.
+    public var ollamaBaseURL: URL
+    /// Modèle Ollama choisi ; `nil` = recommandation selon la RAM.
+    public var llmModel: String?
+    /// Taille de contexte demandée à Ollama (`num_ctx`). Une séance + une variante tiennent dans 8k.
+    public var llmContextLength: Int
+    /// Combien de temps Ollama garde le modèle en mémoire après une requête (format Ollama, ex. "10m").
+    public var llmKeepAlive: String
+
+    // MARK: Dictée
+    /// Modèle WhisperKit choisi ; `nil` = recommandation selon la RAM.
+    public var whisperModel: String?
+    /// Langue imposée à Whisper (code ISO 639-1).
+    public var whisperLanguage: String
+    /// Vocabulaire passé à Whisper comme « prompt initial » (un terme par ligne ou séparés par des virgules).
+    public var whisperVocabulary: String
+    /// Décharger Whisper après ce délai d'inactivité (secondes) ; `nil` = recommandation selon la RAM.
+    public var whisperUnloadAfterSeconds: Int?
+    /// Durée de silence (secondes) qui termine automatiquement une dictée lancée au bouton.
+    public var silenceDurationToStop: Double
+
+    // MARK: Recherche
+    /// Nombre de résultats de recherche à récupérer et résumer.
+    public var searchMaxResults: Int
+    /// Nombre maximal de caractères conservés par page web avant résumé.
+    public var searchMaxCharactersPerPage: Int
+
+    // MARK: Fichiers
+    /// Dossier des templates de prompts ; `nil` = dossier par défaut dans Application Support.
+    public var templatesDirectory: URL?
+
+    public init(
+        ollamaBaseURL: URL = URL(string: "http://127.0.0.1:11434")!,
+        llmModel: String? = nil,
+        llmContextLength: Int = 8192,
+        llmKeepAlive: String = "10m",
+        whisperModel: String? = nil,
+        whisperLanguage: String = "fr",
+        whisperVocabulary: String = AppSettings.defaultWhisperVocabulary,
+        whisperUnloadAfterSeconds: Int? = nil,
+        silenceDurationToStop: Double = 1.5,
+        searchMaxResults: Int = 5,
+        searchMaxCharactersPerPage: Int = 6000,
+        templatesDirectory: URL? = nil
+    ) {
+        self.ollamaBaseURL = ollamaBaseURL
+        self.llmModel = llmModel
+        self.llmContextLength = llmContextLength
+        self.llmKeepAlive = llmKeepAlive
+        self.whisperModel = whisperModel
+        self.whisperLanguage = whisperLanguage
+        self.whisperVocabulary = whisperVocabulary
+        self.whisperUnloadAfterSeconds = whisperUnloadAfterSeconds
+        self.silenceDurationToStop = silenceDurationToStop
+        self.searchMaxResults = searchMaxResults
+        self.searchMaxCharactersPerPage = searchMaxCharactersPerPage
+        self.templatesDirectory = templatesDirectory
+    }
+
+    /// Décodage tolérant : une clé absente (ancien fichier de réglages) prend sa valeur par défaut.
+    public init(from decoder: Decoder) throws {
+        let d = AppSettings()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ollamaBaseURL = try c.decodeIfPresent(URL.self, forKey: .ollamaBaseURL) ?? d.ollamaBaseURL
+        llmModel = try c.decodeIfPresent(String.self, forKey: .llmModel)
+        llmContextLength = try c.decodeIfPresent(Int.self, forKey: .llmContextLength) ?? d.llmContextLength
+        llmKeepAlive = try c.decodeIfPresent(String.self, forKey: .llmKeepAlive) ?? d.llmKeepAlive
+        whisperModel = try c.decodeIfPresent(String.self, forKey: .whisperModel)
+        whisperLanguage = try c.decodeIfPresent(String.self, forKey: .whisperLanguage) ?? d.whisperLanguage
+        whisperVocabulary = try c.decodeIfPresent(String.self, forKey: .whisperVocabulary) ?? d.whisperVocabulary
+        whisperUnloadAfterSeconds = try c.decodeIfPresent(Int.self, forKey: .whisperUnloadAfterSeconds)
+        silenceDurationToStop = try c.decodeIfPresent(Double.self, forKey: .silenceDurationToStop) ?? d.silenceDurationToStop
+        searchMaxResults = try c.decodeIfPresent(Int.self, forKey: .searchMaxResults) ?? d.searchMaxResults
+        searchMaxCharactersPerPage = try c.decodeIfPresent(Int.self, forKey: .searchMaxCharactersPerPage) ?? d.searchMaxCharactersPerPage
+        templatesDirectory = try c.decodeIfPresent(URL.self, forKey: .templatesDirectory)
+    }
+
+    // MARK: Valeurs effectives (réglage explicite, sinon recommandation)
+
+    public func effectiveLLMModel(for system: SystemInfo) -> String {
+        llmModel ?? ModelRecommendation.forTier(system.memoryTier).llmModel
+    }
+
+    public func effectiveWhisperModel(for system: SystemInfo) -> String {
+        whisperModel ?? ModelRecommendation.forTier(system.memoryTier).whisperModel
+    }
+
+    /// Délai avant déchargement de Whisper ; `nil` = ne jamais décharger.
+    public func effectiveWhisperUnloadDelay(for system: SystemInfo) -> Int? {
+        if let explicit = whisperUnloadAfterSeconds {
+            return explicit > 0 ? explicit : nil
+        }
+        return ModelRecommendation.forTier(system.memoryTier).unloadWhisperWhenIdle ? 120 : nil
+    }
+
+    /// Vocabulaire d'arts plastiques proposé par défaut (modifiable dans les réglages).
+    public static let defaultWhisperVocabulary = """
+    arts plastiques, aquarelle, gouache, acrylique, pastel sec, pastel gras, fusain, sanguine, \
+    encre de Chine, lavis, brou de noix, cercle chromatique, couleurs primaires, couleurs secondaires, \
+    couleurs complémentaires, camaïeu, nuancier, dégradé, aplat, perspective, point de fuite, \
+    ligne d'horizon, composition, cadrage, hors-champ, collage, assemblage, monotype, linogravure, \
+    gravure, pochoir, frottage, empreinte, modelage, volume, installation, land art, \
+    Kandinsky, Matisse, Picasso, Miró, Klee, Mondrian, Soulages, Niki de Saint Phalle, Louise Bourgeois, \
+    Arcimboldo, Hokusai, Goldsworthy, Giacometti, Calder, Dubuffet, Basquiat
+    """
+}
