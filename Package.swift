@@ -26,7 +26,7 @@ let macOSOnlyCode: [SwiftSetting] = [.swiftLanguageMode(.v5)]
 let package = Package(
     name: "Calliope",
     platforms: [
-        .macOS(.v15),
+        .macOS(.v14),
     ],
     products: [
         .executable(name: "Calliope", targets: ["CalliopeApp"]),

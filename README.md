@@ -26,9 +26,15 @@ Usage personnel uniquement : pas de distribution, pas de notarisation, pas d'App
 
 ## Prérequis
 
-- macOS 15 ou plus récent, Mac Apple Silicon.
-- **Xcode 16 ou plus récent** (pour Swift 6 et le SDK macOS). Installez-le depuis l'App Store,
-  ouvrez-le une fois, puis exécutez `xcode-select -p` pour vérifier.
+- macOS 14.5 (Sonoma) ou plus récent, Mac Apple Silicon. Machine de développement :
+  MacBook Air M3, 16 Go de RAM, macOS 14.5.
+- **Xcode 16.2 ou plus récent.** Sur Sonoma 14.5, **Xcode 16.2 est la dernière version
+  installable** : Xcode 16.3 et suivants demandent macOS 15.2. L'App Store ne propose que la
+  dernière version : téléchargez donc Xcode 16.2 sur
+  [developer.apple.com/download/all](https://developer.apple.com/download/all/) (identifiant Apple
+  gratuit, archive `.xip` d'environ 3 Go, plus de 10 Go une fois installé). Ouvrez-le une fois pour
+  accepter la licence, puis sélectionnez-le avec `sudo xcode-select -s /Applications/Xcode.app`.
+  Le code est vérifié avec Swift 6.0.3, la version fournie par Xcode 16.2.
 - **Ollama** : l'application officielle depuis [ollama.com/download](https://ollama.com/download),
   ou `brew install ollama`.
 - Pour la recherche web : une clé d'API [Tavily](https://tavily.com) (offre gratuite d'environ
@@ -189,4 +195,6 @@ Les prompts sont des fichiers Markdown modifiables, recopiés au premier lanceme
   `WhisperKit`, compatible macOS 13 et plus.
 - **Brave Search API** n'a plus d'offre gratuite illimitée depuis 2026 (crédit mensuel de 5 $).
   C'est pourquoi Tavily est utilisé par défaut.
-- **macOS 15** est la cible, ce qui permet d'utiliser SwiftData et les API SwiftUI récentes.
+- **macOS 14** est la cible (initialement macOS 15, abaissée pour la machine sous Sonoma 14.5).
+  Aucune API utilisée ne demande macOS 15 : SwiftData, `@Observable` et `ContentUnavailableView`
+  existent depuis macOS 14, et WhisperKit demande macOS 14 avec Xcode 16.0 ou plus récent.
