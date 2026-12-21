@@ -157,7 +157,7 @@ struct DictationButton: View {
     private func helpText(_ dictation: DictationController) -> String {
         if let problem = dictation.modelProblem { return "Dictée indisponible : \(problem)" }
         if !dictation.modelReady { return "Le modèle de dictée se prépare (environ 15 s au lancement)." }
-        return "Dicter (⇧⌘D). Ailleurs dans macOS : maintenez la touche fn."
+        return "Dicter / arrêter (⇧⌘D). Partout dans macOS : un appui sur fn pour lancer, un autre pour arrêter."
     }
 }
 #endif

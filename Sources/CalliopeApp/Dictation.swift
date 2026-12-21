@@ -8,9 +8,10 @@ import STTService
 
 /// Dictée : micro → détection de silence → Whisper → texte inséré au curseur.
 ///
-/// Deux façons de dicter :
-/// - **bouton micro** (ou ⇧⌘D) : la dictée s'arrête seule après un silence, ou au second clic ;
-/// - **touche fn maintenue**, partout dans macOS : la dictée s'arrête quand on relâche.
+/// Un appui pour lancer, un appui pour arrêter :
+/// - **bouton micro** ou ⇧⌘D, dans Calliope ;
+/// - **touche fn / 🌐**, partout dans macOS.
+/// Échap annule. Pendant l'écoute, une bordure verte lumineuse entoure les écrans.
 ///
 /// Le texte va dans l'éditeur de Calliope s'il a le curseur ; sinon il est collé dans l'app
 /// au premier plan (autorisation « Accessibilité » nécessaire).
@@ -23,7 +24,6 @@ final class DictationController {
         case transcribing
     }
 
-    private enum Mode { case hold, toggle }
     private enum Target { case editor, frontApp }
 
     private(set) var phase: Phase = .idle
@@ -35,22 +35,24 @@ final class DictationController {
     /// Message affiché quelques secondes dans l'indicateur flottant.
     private(set) var message: String?
 
-    var silenceDurationToStop: Double = 1.5
-
     @ObservationIgnored private let transcriber: WhisperKitTranscriber
     @ObservationIgnored private let editor: EditorProxy
     @ObservationIgnored private let recorder = MicrophoneRecorder()
-    @ObservationIgnored private var detector = HoldToTalkDetector()
-    @ObservationIgnored private var mode: Mode = .toggle
+    @ObservationIgnored private var detector = TapToggleDetector()
     @ObservationIgnored private var target: Target = .editor
     @ObservationIgnored private var audioTask: Task<Void, Never>?
     @ObservationIgnored private var messageTask: Task<Void, Never>?
     @ObservationIgnored private var hud: DictationHUD!
+    @ObservationIgnored private var glow: ScreenGlow!
+
+    /// Sécurité si l'on oublie d'arrêter : la dictée se termine seule au bout de ce temps.
+    static let maximumDuration: TimeInterval = 10 * 60
 
     init(transcriber: WhisperKitTranscriber, editor: EditorProxy) {
         self.transcriber = transcriber
         self.editor = editor
         hud = DictationHUD(controller: self)
+        glow = ScreenGlow(controller: self)
     }
 
     // MARK: Commandes
@@ -68,28 +70,30 @@ final class DictationController {
         }
     }
 
-    /// Bouton micro / ⇧⌘D.
+    /// Bouton micro, ⇧⌘D ou appui sur fn : lance la dictée, ou l'arrête et transcrit.
     func toggle() {
         switch phase {
-        case .idle: start(mode: .toggle)
+        case .idle: start()
         case .listening: Task { await finish() }
         case .transcribing: break
         }
     }
 
     /// Événements de la touche fn.
-    func handleKey(_ input: HoldToTalkDetector.Input) {
-        guard let action = detector.handle(input) else { return }
-        switch action {
-        case .start: start(mode: .hold)
-        case .finish: Task { await finish() }
-        case .cancel: cancel()
-        }
+    func handleKey(_ input: TapToggleDetector.Input) {
+        if detector.handle(input) { toggle() }
+    }
+
+    /// Échap pendant l'écoute : on jette l'enregistrement.
+    func cancelIfListening() {
+        guard phase == .listening else { return }
+        cancel()
+        show("Dictée annulée.", seconds: 2)
     }
 
     // MARK: Enregistrement
 
-    private func start(mode: Mode) {
+    private func start() {
         guard phase == .idle else { return }
         switch MicrophoneRecorder.authorization {
         case .authorized:
@@ -113,20 +117,17 @@ final class DictationController {
             show(error.localizedDescription, seconds: 6)
             return
         }
-        self.mode = mode
         message = nil
         phase = .listening
-        hud.update()
+        refreshIndicators()
 
-        let configuration = VADConfiguration(silenceDurationToStop: silenceDurationToStop)
+        let startedAt = Date()
         audioTask = Task { [weak self] in
-            var vad = EnergyVAD(configuration: configuration)
             for await samples in stream {
                 guard let self, !Task.isCancelled else { return }
                 // -60 dB (silence) → 0 ; -15 dB (voix forte) → 1.
                 self.level = max(0, min(1, (EnergyVAD.levelDB(samples) + 60) / 45))
-                let events = vad.process(samples)
-                if self.mode == .toggle, events.contains(where: { if case .speechEnded = $0 { true } else { false } }) {
+                if Date().timeIntervalSince(startedAt) > Self.maximumDuration {
                     await self.finish()
                     return
                 }
@@ -141,7 +142,7 @@ final class DictationController {
         _ = recorder.stop()
         level = 0
         phase = .idle
-        hud.update()
+        refreshIndicators()
     }
 
     private func finish() async {
@@ -166,7 +167,7 @@ final class DictationController {
         }
 
         phase = .transcribing
-        hud.update()
+        refreshIndicators()
         do {
             let text = try await transcriber.transcribe(audio)
             modelReady = true
@@ -186,10 +187,10 @@ final class DictationController {
         switch target {
         case .editor where editor.isAttached:
             editor.insertDictation(text)
-            hud.update()
+            refreshIndicators()
         case .editor, .frontApp:
             if PasteInserter.isTrusted {
-                hud.update()
+                refreshIndicators()
                 await PasteInserter.paste(text)
             } else {
                 PasteInserter.copy(text)
@@ -198,31 +199,40 @@ final class DictationController {
         }
     }
 
+    // MARK: Indicateurs
+
+    /// Pastille en haut de l'écran, et bordure verte pendant l'écoute.
+    private func refreshIndicators() {
+        hud.update()
+        glow.setVisible(phase == .listening)
+    }
+
     // MARK: Messages
 
     private func show(_ text: String, seconds: Double = 4) {
         message = text
-        hud.update()
+        refreshIndicators()
         messageTask?.cancel()
         messageTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard let self, !Task.isCancelled else { return }
             self.message = nil
-            self.hud.update()
+            self.refreshIndicators()
         }
     }
 }
 
 // MARK: - Touche fn
 
-/// Surveille la touche fn / 🌐 dans toutes les apps (et dans Calliope).
+/// Surveille la touche fn / 🌐 (et Échap) dans toutes les apps et dans Calliope.
 ///
 /// Les événements des autres apps ne sont transmis qu'avec l'autorisation « Accessibilité ».
 /// On détecte fn par le changement de son indicateur dans les événements « modificateurs »,
 /// plus fiable que le code de touche, qui varie selon les claviers.
 @MainActor
 final class FnKeyMonitor {
-    var onInput: (@MainActor (HoldToTalkDetector.Input) -> Void)?
+    var onInput: (@MainActor (TapToggleDetector.Input) -> Void)?
+    var onEscape: (@MainActor () -> Void)?
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var fnIsDown = false
@@ -254,10 +264,11 @@ final class FnKeyMonitor {
                 fnIsDown = isDown
                 onInput?(isDown ? .triggerDown(at: event.timestamp) : .triggerUp(at: event.timestamp))
             } else {
-                // Un autre modificateur (⌘, ⌥, ⌃, ⇧) : fn sert de modificateur, pas de dictée.
+                // Un autre modificateur (⌘, ⌥, ⌃, ⇧) pendant l'appui : fn sert de modificateur.
                 onInput?(.otherKey)
             }
         case .keyDown:
+            if event.keyCode == 53 { onEscape?() } // Échap
             onInput?(.otherKey)
         default:
             break
@@ -384,6 +395,7 @@ struct DictationHUDView: View {
                 Image(systemName: "mic.fill").foregroundStyle(.red)
                 LevelMeter(level: controller.level)
                 Text("Je vous écoute…")
+                Text("fn : terminer · échap : annuler").foregroundStyle(.secondary)
             case .transcribing:
                 ProgressView().controlSize(.small)
                 Text(controller.modelReady ? "Transcription…" : "Préparation du modèle de dictée…")

@@ -50,9 +50,9 @@ struct CoreTests {
         let paths = AppPaths(root: root)
         #expect(paths.loadSettings() == AppSettings())
         var settings = AppSettings()
-        settings.silenceDurationToStop = 2
+        settings.dictationHotkeyEnabled = false
         try paths.save(settings)
-        #expect(paths.loadSettings().silenceDurationToStop == 2)
+        #expect(paths.loadSettings().dictationHotkeyEnabled == false)
     }
 
     @Test func fingerprintIsStableAndNormalized() {

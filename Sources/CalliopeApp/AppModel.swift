@@ -58,7 +58,6 @@ final class AppModel {
         assistant = AssistantModel()
         fnMonitor = FnKeyMonitor()
         dictation = DictationController(transcriber: transcriber, editor: editor)
-        dictation.silenceDurationToStop = settings.silenceDurationToStop
     }
 
     /// Lancement : préchargement de Whisper, liste des modèles, touche fn.
@@ -136,6 +135,9 @@ final class AppModel {
         fnMonitor.onInput = { [weak self] input in
             self?.dictation.handleKey(input)
         }
+        fnMonitor.onEscape = { [weak self] in
+            self?.dictation.cancelIfListening()
+        }
         fnMonitor.start()
         accessibilityTrusted = PasteInserter.isTrusted
         guard !accessibilityTrusted else { return }
@@ -193,7 +195,6 @@ final class AppModel {
             let transcriber = self.transcriber
             Task { await transcriber.update(newWhisper) }
         }
-        dictation.silenceDurationToStop = settings.silenceDurationToStop
         if old.dictationHotkeyEnabled != settings.dictationHotkeyEnabled {
             configureHotkey()
         }

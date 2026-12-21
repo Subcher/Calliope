@@ -1,7 +1,8 @@
 // Calliope : application macOS (jalon J1).
 //
 // Fenêtre principale : liste des séances à gauche, éditeur Markdown au centre, assistant à droite.
-// Dictée : bouton micro (ou ⇧⌘D) dans Calliope, ou touche fn maintenue partout dans macOS.
+// Dictée : bouton micro (ou ⇧⌘D) dans Calliope, ou touche fn partout dans macOS
+// (un appui pour lancer, un autre pour arrêter ; Échap annule).
 
 #if os(macOS)
 import SwiftUI

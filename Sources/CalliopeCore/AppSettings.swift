@@ -34,9 +34,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var whisperVocabulary: String
     /// Décharger Whisper après ce délai d'inactivité (secondes) ; `nil` = recommandation selon la RAM.
     public var whisperUnloadAfterSeconds: Int?
-    /// Durée de silence (secondes) qui termine automatiquement une dictée lancée au bouton.
-    public var silenceDurationToStop: Double
-    /// Dictée partout dans macOS en maintenant la touche fn / 🌐.
+    /// Dictée partout dans macOS : un appui sur fn / 🌐 pour lancer, un autre pour arrêter.
     public var dictationHotkeyEnabled: Bool
 
     // MARK: Recherche
@@ -60,7 +58,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         whisperLanguage: String = "fr",
         whisperVocabulary: String = AppSettings.defaultWhisperVocabulary,
         whisperUnloadAfterSeconds: Int? = nil,
-        silenceDurationToStop: Double = 1.5,
         dictationHotkeyEnabled: Bool = true,
         searchMaxResults: Int = 5,
         searchMaxCharactersPerPage: Int = 6000,
@@ -76,7 +73,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.whisperLanguage = whisperLanguage
         self.whisperVocabulary = whisperVocabulary
         self.whisperUnloadAfterSeconds = whisperUnloadAfterSeconds
-        self.silenceDurationToStop = silenceDurationToStop
         self.dictationHotkeyEnabled = dictationHotkeyEnabled
         self.searchMaxResults = searchMaxResults
         self.searchMaxCharactersPerPage = searchMaxCharactersPerPage
@@ -97,7 +93,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         whisperLanguage = try c.decodeIfPresent(String.self, forKey: .whisperLanguage) ?? d.whisperLanguage
         whisperVocabulary = try c.decodeIfPresent(String.self, forKey: .whisperVocabulary) ?? d.whisperVocabulary
         whisperUnloadAfterSeconds = try c.decodeIfPresent(Int.self, forKey: .whisperUnloadAfterSeconds)
-        silenceDurationToStop = try c.decodeIfPresent(Double.self, forKey: .silenceDurationToStop) ?? d.silenceDurationToStop
         dictationHotkeyEnabled = try c.decodeIfPresent(Bool.self, forKey: .dictationHotkeyEnabled) ?? d.dictationHotkeyEnabled
         searchMaxResults = try c.decodeIfPresent(Int.self, forKey: .searchMaxResults) ?? d.searchMaxResults
         searchMaxCharactersPerPage = try c.decodeIfPresent(Int.self, forKey: .searchMaxCharactersPerPage) ?? d.searchMaxCharactersPerPage

@@ -15,7 +15,7 @@ Usage personnel uniquement : pas de distribution, pas de notarisation, pas d'App
 |---|---|---|
 | Socle | Package SwiftPM, protocoles, logique pure, templates, 55 tests | ✅ fait (compilé et testé sous Linux) |
 | **J0 – Spike** | Benchmarks Ollama et WhisperKit sur le Mac | ✅ fait : gemma4:12b avec réflexion, Whisper turbo compressé |
-| J1 – MVP | Éditeur, dictée (maintenir une touche pour dicter, partout dans macOS), « Structurer en séance » | 🧪 écrit, à compiler et tester sur le Mac |
+| J1 – MVP | Éditeur, dictée (touche fn pour lancer et arrêter, partout dans macOS), « Structurer en séance » | 🧪 écrit, à compiler et tester sur le Mac |
 | J2 – Niveaux | Groupes, variantes, vue côte à côte | logique et modèles prêts, interface à faire |
 | J3 – Recherche web | Tavily, synthèse citée | pipeline prêt, interface à faire |
 | J4 – Confort | Export PDF, bibliothèque, réglages, raccourcis | export Markdown prêt |
@@ -86,10 +86,15 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   réfléchit d'abord (1 à 2 minutes, affiché). Ensuite : « Insérer dans le document » (après la
   sélection ou au curseur), « Remplacer la sélection » (seulement si le passage d'origine n'a pas
   été modifié entre-temps) ou « Copier ».
-- **Dictée dans Calliope** : bouton micro ou ⇧⌘D ; la dictée s'arrête après un silence.
-- **Dictée partout** : maintenez **fn / 🌐**, parlez, relâchez. Le texte est collé au curseur de
-  l'app active, puis le presse-papiers d'avant est remis. Une pastille en haut de l'écran indique
-  l'écoute et la transcription. Si fn sert à autre chose (fn + flèche…), la dictée est annulée.
+- **Dictée** : un appui pour lancer, un appui pour arrêter. Échap annule.
+  - dans Calliope : bouton micro ou ⇧⌘D ;
+  - partout dans macOS : touche **fn / 🌐** (appui bref ; fn + une autre touche reste un
+    raccourci normal). Le texte est collé au curseur de l'app active, puis le presse-papiers
+    d'avant est remis.
+
+  Pendant l'écoute, une **bordure verte lumineuse** entoure l'écran (tous les écrans) ; une
+  pastille en haut affiche le niveau du micro puis « Transcription… ». Par sécurité, une dictée
+  oubliée s'arrête seule au bout de 10 minutes.
 
 Réglages à faire une fois :
 

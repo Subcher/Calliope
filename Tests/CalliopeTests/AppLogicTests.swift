@@ -5,31 +5,33 @@ import Testing
 
 @Suite("Dictée fn et remplacement de sélection")
 struct AppLogicTests {
-    @Test func holdLongEnoughFinishes() {
-        var detector = HoldToTalkDetector(minimumHold: 0.3)
-        #expect(detector.handle(.triggerDown(at: 10)) == .start)
-        #expect(detector.handle(.triggerDown(at: 10.1)) == nil, "répétition ignorée")
-        #expect(detector.isHolding)
-        #expect(detector.handle(.triggerUp(at: 12)) == .finish)
-        #expect(!detector.isHolding)
+    /// Envoie une suite d'événements ; renvoie les indices de ceux qui ont lancé ou arrêté la dictée.
+    private func toggles(_ inputs: [TapToggleDetector.Input], maximumTap: TimeInterval = 0.8) -> [Int] {
+        var detector = TapToggleDetector(maximumTap: maximumTap)
+        return inputs.indices.filter { detector.handle(inputs[$0]) }
     }
 
-    @Test func shortTapCancels() {
-        var detector = HoldToTalkDetector(minimumHold: 0.3)
-        #expect(detector.handle(.triggerDown(at: 1)) == .start)
-        #expect(detector.handle(.triggerUp(at: 1.1)) == .cancel)
+    @Test func tapStartsThenTapStops() {
+        let inputs: [TapToggleDetector.Input] = [
+            .triggerDown(at: 10), .triggerDown(at: 10.1), // répétition automatique ignorée
+            .triggerUp(at: 10.2),                         // 1er appui : lancer
+            .otherKey,                                    // on tape du texte pendant la dictée
+            .triggerDown(at: 20), .triggerUp(at: 20.1),   // 2e appui : arrêter
+        ]
+        #expect(toggles(inputs) == [2, 5])
     }
 
-    @Test func fnUsedAsModifierCancelsOnce() {
-        var detector = HoldToTalkDetector()
-        #expect(detector.handle(.otherKey) == nil, "touche ordinaire sans fn : rien")
-        #expect(detector.handle(.triggerDown(at: 0)) == .start)
-        #expect(detector.handle(.otherKey) == .cancel)
-        #expect(detector.handle(.otherKey) == nil)
-        #expect(detector.handle(.triggerUp(at: 5)) == nil)
-        // Un nouvel appui repart de zéro.
-        #expect(detector.handle(.triggerDown(at: 6)) == .start)
-        #expect(detector.handle(.triggerUp(at: 7)) == .finish)
+    @Test func longPressIgnored() {
+        #expect(toggles([.triggerDown(at: 1), .triggerUp(at: 3)]).isEmpty)
+    }
+
+    @Test func fnUsedAsModifierIgnored() {
+        let inputs: [TapToggleDetector.Input] = [
+            .triggerUp(at: 0),                                 // relâchement sans appui
+            .triggerDown(at: 1), .otherKey, .triggerUp(at: 1.2), // fn + flèche
+            .triggerDown(at: 2), .triggerUp(at: 2.1),          // l'appui suivant compte
+        ]
+        #expect(toggles(inputs) == [5])
     }
 
     @Test func selectionReplacedOnlyIfStillThere() throws {

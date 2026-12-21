@@ -83,7 +83,7 @@ private struct DictationSettings: View {
         let omitted = WhisperPrompt.omittedTerms(from: app.settings.whisperVocabulary)
         Form {
             Section {
-                Toggle("Dicter partout en maintenant la touche fn / 🌐", isOn: $app.settings.dictationHotkeyEnabled)
+                Toggle("Dicter partout avec la touche fn / 🌐 (un appui pour lancer, un autre pour arrêter)", isOn: $app.settings.dictationHotkeyEnabled)
                 if app.settings.dictationHotkeyEnabled && !app.accessibilityTrusted {
                     HStack {
                         Text("Autorisation « Accessibilité » nécessaire.").foregroundStyle(.orange)
@@ -113,8 +113,6 @@ private struct DictationSettings: View {
             }
 
             Section {
-                Stepper(String(format: "Arrêt après %.1f s de silence (bouton micro)", app.settings.silenceDurationToStop),
-                        value: $app.settings.silenceDurationToStop, in: 0.8...5, step: 0.1)
                 LabeledContent("Modèle", value: app.settings.effectiveWhisperModel(for: app.system))
                 LabeledContent("État", value: dictationState)
             }
