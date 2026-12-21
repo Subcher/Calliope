@@ -53,8 +53,7 @@ struct ColorMarkupTests {
         let spans = MarkdownStyle.spans(in: text)
         #expect(spans.count == 1)
         #expect(spans[0].kind == .color(ColorStyle(text: red)))
-        // Même avec le curseur sur la ligne, les balises restent cachées.
-        let hidden = MarkdownStyle.hiddenMarkers(spans, activeLines: NSRange(location: 0, length: (text as NSString).length))
+        let hidden = MarkdownStyle.hiddenMarkers(spans)
         #expect(hidden.count == 2)
     }
 
@@ -135,9 +134,9 @@ struct HiddenMarkupTests {
     // « Un » + balise ouvrante (cachée) + « mot » + balise fermante (cachée) + « . »
     let text = #"Un <span style="color:#D44C47">mot</span>."#
     var ns: NSString { text as NSString }
-    var tags: [ColorTag] { HiddenMarkup.tags(in: text) }
+    var tags: [HiddenTag] { HiddenMarkup.tags(in: text) }
     var open: NSRange { tags[0].open }
-    var close: NSRange { tags[0].close }
+    var close: NSRange { tags[0].close! }
 
     @Test func caretJumpsOverTags() {
         // → depuis juste avant la balise ouvrante : on se retrouve après le « m ».
@@ -150,30 +149,100 @@ struct HiddenMarkupTests {
 
     @Test func backspaceAfterTagDeletesVisibleCharacter() throws {
         let caret = NSRange(location: NSMaxRange(close), length: 0)
-        let plan = try #require(HiddenMarkup.plan(replacing: NSRange(location: caret.location - 1, length: 1), replacementIsEmpty: true, caret: caret, tags: tags, length: ns.length))
+        let plan = try #require(HiddenMarkup.plan(replacing: NSRange(location: caret.location - 1, length: 1), with: "", caret: caret, tags: tags, length: ns.length))
         #expect(plan.deletions.map { ns.substring(with: $0) } == ["t"])
     }
 
     @Test func forwardDeleteBeforeTagDeletesVisibleCharacter() throws {
         let caret = NSRange(location: open.location, length: 0)
-        let plan = try #require(HiddenMarkup.plan(replacing: NSRange(location: caret.location, length: 1), replacementIsEmpty: true, caret: caret, tags: tags, length: ns.length))
+        let plan = try #require(HiddenMarkup.plan(replacing: NSRange(location: caret.location, length: 1), with: "", caret: caret, tags: tags, length: ns.length))
         #expect(plan.deletions.map { ns.substring(with: $0) } == ["m"])
     }
 
     @Test func deletingTheWholeColoredWordRemovesTheTags() throws {
-        let plan = try #require(HiddenMarkup.plan(replacing: range(of: "mot", in: text), replacementIsEmpty: true, caret: range(of: "mot", in: text), tags: tags, length: ns.length))
+        let plan = try #require(HiddenMarkup.plan(replacing: range(of: "mot", in: text), with: "", caret: range(of: "mot", in: text), tags: tags, length: ns.length))
         #expect(plan.deletions == [tags[0].span])
     }
 
     @Test func selectionCuttingATagKeepsIt() throws {
         // Sélection de « ot</span>. » : on efface « ot » et « . », la balise fermante reste.
         let selection = NSRange(location: close.location - 2, length: NSMaxRange(close) + 1 - (close.location - 2))
-        let plan = try #require(HiddenMarkup.plan(replacing: selection, replacementIsEmpty: true, caret: selection, tags: tags, length: ns.length))
+        let plan = try #require(HiddenMarkup.plan(replacing: selection, with: "", caret: selection, tags: tags, length: ns.length))
         #expect(plan.deletions.map { ns.substring(with: $0) } == ["ot", "."])
     }
 
     @Test func ordinaryEditsAreLeftAlone() {
-        #expect(HiddenMarkup.plan(replacing: NSRange(location: 1, length: 1), replacementIsEmpty: true, caret: NSRange(location: 2, length: 0), tags: tags, length: ns.length) == nil)
-        #expect(HiddenMarkup.plan(replacing: NSRange(location: 0, length: 0), replacementIsEmpty: false, caret: NSRange(location: 0, length: 0), tags: tags, length: ns.length) == nil)
+        #expect(HiddenMarkup.plan(replacing: NSRange(location: 1, length: 1), with: "", caret: NSRange(location: 2, length: 0), tags: tags, length: ns.length) == nil)
+        #expect(HiddenMarkup.plan(replacing: NSRange(location: 0, length: 0), with: "x", caret: NSRange(location: 0, length: 0), tags: tags, length: ns.length) == nil)
+    }
+}
+
+@Suite("Marqueurs Markdown cachés : titres et gras")
+struct HiddenMarkdownTests {
+    func plan(_ text: String, replacing range: NSRange, with replacement: String = "", caret: NSRange? = nil) -> String? {
+        let ns = text as NSString
+        let caret = caret ?? NSRange(location: NSMaxRange(range), length: 0)
+        guard let plan = HiddenMarkup.plan(replacing: range, with: replacement, caret: caret, tags: HiddenMarkup.tags(in: text), length: ns.length) else {
+            return nil
+        }
+        let result = NSMutableString(string: text)
+        for deletion in plan.deletions.sorted(by: { $0.location > $1.location }) {
+            result.deleteCharacters(in: deletion)
+        }
+        result.insert(replacement, at: plan.insertAt)
+        return result as String
+    }
+
+    @Test func caretSkipsTheHeadingPrefix() {
+        let text = "Intro\n## Titre"
+        let tags = HiddenMarkup.tags(in: text)
+        // → depuis la fin de « Intro » : début de « Titre », pas avant le « ## » caché.
+        #expect(HiddenMarkup.adjustCaret(from: 5, to: 6, tags: tags, length: 14) == 9)
+        // ← depuis le début de « Titre » : fin de « Intro ».
+        #expect(HiddenMarkup.adjustCaret(from: 9, to: 8, tags: tags, length: 14) == 5)
+    }
+
+    @Test func caretSkipsBoldMarkers() {
+        let text = "a **gras** b"
+        let tags = HiddenMarkup.tags(in: text)
+        // → depuis « a␣» : on passe les ** et on se retrouve après le « g ».
+        #expect(HiddenMarkup.adjustCaret(from: 2, to: 3, tags: tags, length: 12) == 5)
+        // ← depuis « ␣b » : avant le « s ».
+        #expect(HiddenMarkup.adjustCaret(from: 10, to: 9, tags: tags, length: 12) == 7)
+    }
+
+    @Test func backspaceAtHeadingStartMakesItText() {
+        let text = "Intro\n## Titre"
+        #expect(plan(text, replacing: NSRange(location: 8, length: 1)) == "Intro\nTitre")
+    }
+
+    @Test func forwardDeleteBeforeHeadingJoinsItsText() {
+        let text = "Intro\n## Titre"
+        #expect(plan(text, replacing: NSRange(location: 5, length: 1), caret: NSRange(location: 5, length: 0)) == "IntroTitre")
+    }
+
+    @Test func typingBeforeHiddenPrefixGoesIntoTheHeading() {
+        #expect(plan("## Titre", replacing: NSRange(location: 0, length: 0), with: "Le ") == "## Le Titre")
+    }
+
+    @Test func returnAtHeadingStartAddsALineAbove() {
+        #expect(plan("## Titre", replacing: NSRange(location: 3, length: 0), with: "\n") == "\n## Titre")
+    }
+
+    @Test func deletingTheLastBoldCharacterRemovesItsMarkers() {
+        let text = "a **g** b"
+        // ⌫ juste après le « ** » fermant : on efface le « g » et ses marqueurs.
+        #expect(plan(text, replacing: NSRange(location: 6, length: 1)) == "a  b")
+    }
+
+    @Test func deletingColoredBoldTextRemovesBothMarkups() {
+        let text = #"<span style="color:#D44C47">**mot**</span>."#
+        let word = (text as NSString).range(of: "mot")
+        #expect(plan(text, replacing: word, caret: word) == ".")
+    }
+
+    @Test func plainTextIsLeftAlone() {
+        #expect(plan("## Titre", replacing: NSRange(location: 5, length: 1)) == nil)
+        #expect(plan("## Titre", replacing: NSRange(location: 8, length: 0), with: "s") == nil)
     }
 }

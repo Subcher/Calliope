@@ -55,20 +55,10 @@ struct MarkdownStyleTests {
         ])
     }
 
-    @Test func markersStayVisibleOnTheCursorLine() {
+    @Test func markersAreAlwaysHidden() {
         let source = "# Titre\nDu **gras**\nFin"
         let spans = MarkdownStyle.spans(in: source)
-        // Curseur dans « Du **gras** » : seuls les marqueurs du titre sont cachés.
-        let caret = NSRange(location: (source as NSString).range(of: "gras").location, length: 0)
-        let active = MarkdownStyle.activeLines(in: source, selection: caret)
-        #expect(text(active, in: source) == "Du **gras**\n")
-        #expect(MarkdownStyle.hiddenMarkers(spans, activeLines: active).map { text($0, in: source) } == ["# "])
-        // Sélection sur deux lignes : rien de caché.
-        let both = MarkdownStyle.activeLines(in: source, selection: NSRange(location: 2, length: 8))
-        #expect(MarkdownStyle.hiddenMarkers(spans, activeLines: both).isEmpty)
-        // Curseur à la toute fin, sur « Fin » : tout est caché ailleurs.
-        let end = MarkdownStyle.activeLines(in: source, selection: NSRange(location: (source as NSString).length, length: 0))
-        #expect(MarkdownStyle.hiddenMarkers(spans, activeLines: end).count == 3)
+        #expect(MarkdownStyle.hiddenMarkers(spans).map { text($0, in: source) } == ["# ", "**", "**"])
     }
 
     @Test func accentsAndEmojiKeepUTF16Positions() {

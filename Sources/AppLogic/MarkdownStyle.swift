@@ -2,9 +2,8 @@ import Foundation
 
 /// Repère la mise en forme Markdown d'un texte, pour l'afficher sans ses caractères de balisage.
 ///
-/// Le texte reste du Markdown : l'éditeur cache seulement les « marqueurs » (`##`, `**`, `[…](…)`…)
-/// des lignes où le curseur n'est pas. Toutes les positions sont en UTF-16 (`NSRange`),
-/// comme dans `NSTextView`.
+/// Le texte reste du Markdown : l'éditeur cache seulement les « marqueurs » (`##`, `**`, `[…](…)`…).
+/// Toutes les positions sont en UTF-16 (`NSRange`), comme dans `NSTextView`.
 public struct MarkdownSpan: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case heading(level: Int)
@@ -15,7 +14,7 @@ public struct MarkdownSpan: Equatable, Sendable {
         case bold
         case italic
         case strikethrough
-        /// Texte coloré : les balises `<span style="…">` et `</span>` sont toujours cachées.
+        /// Texte coloré : balises `<span style="…">` et `</span>`.
         case color(ColorStyle)
         case code
         case link
@@ -24,16 +23,13 @@ public struct MarkdownSpan: Equatable, Sendable {
     public var kind: Kind
     /// Le texte mis en forme, sans les marqueurs.
     public var content: NSRange
-    /// Les caractères de balisage, cachés hors de la ligne en cours.
+    /// Les caractères de balisage, cachés dans l'éditeur.
     public var markers: [NSRange]
-    /// Marqueurs cachés même sur la ligne du curseur (balises de couleur).
-    public var alwaysHidden: Bool
 
-    public init(kind: Kind, content: NSRange, markers: [NSRange] = [], alwaysHidden: Bool = false) {
+    public init(kind: Kind, content: NSRange, markers: [NSRange] = []) {
         self.kind = kind
         self.content = content
         self.markers = markers
-        self.alwaysHidden = alwaysHidden
     }
 }
 
@@ -48,21 +44,9 @@ public enum MarkdownStyle {
         return spans
     }
 
-    /// Les lignes (paragraphes) touchées par la sélection : leurs marqueurs restent visibles.
-    public static func activeLines(in text: String, selection: NSRange) -> NSRange {
-        let ns = text as NSString
-        guard selection.location <= ns.length else { return NSRange(location: ns.length, length: 0) }
-        let clamped = NSRange(location: selection.location, length: min(selection.length, ns.length - selection.location))
-        return ns.paragraphRange(for: clamped)
-    }
-
-    /// Les marqueurs à cacher : ceux qui ne sont pas sur une ligne active, et les balises de couleur.
-    public static func hiddenMarkers(_ spans: [MarkdownSpan], activeLines: NSRange) -> [NSRange] {
-        spans.flatMap { span in
-            span.markers.filter { marker in
-                span.alwaysHidden || !(activeLines.length > 0 && NSLocationInRange(marker.location, activeLines))
-            }
-        }
+    /// Les marqueurs à cacher : tous.
+    public static func hiddenMarkers(_ spans: [MarkdownSpan]) -> [NSRange] {
+        spans.flatMap(\.markers)
     }
 
     // MARK: Analyse d'une ligne
@@ -110,7 +94,7 @@ public enum MarkdownStyle {
             let opening = NSRange(location: match.range.location, length: content.location - match.range.location)
             let closing = NSRange(location: NSMaxRange(content), length: NSMaxRange(match.range) - NSMaxRange(content))
             let style = ColorStyle(css: ns.substring(with: match.range(at: 1)))
-            spans.append(MarkdownSpan(kind: .color(style), content: content, markers: [opening, closing], alwaysHidden: true))
+            spans.append(MarkdownSpan(kind: .color(style), content: content, markers: [opening, closing]))
         }
         add(.strikethrough, Pattern.strikethrough, open: 2, close: 2)
         add(.bold, Pattern.boldStars, open: 2, close: 2)

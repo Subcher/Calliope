@@ -1,37 +1,51 @@
 import Foundation
 
-/// Balises de couleur d'un texte : `<span …>` et `</span>`, toujours cachées dans l'éditeur.
-public struct ColorTag: Equatable, Sendable {
+/// Marqueurs Markdown cachés dans l'éditeur.
+///
+/// - en paire autour d'un texte : `**…**`, `*…*`, `~~…~~`, `` `…` ``, `[…](url)`, `<span …>…</span>` ;
+/// - en début de ligne (`close == nil`) : `## ` d'un titre, `> ` d'une citation.
+public struct HiddenTag: Equatable, Sendable {
     public var open: NSRange
-    public var close: NSRange
+    public var close: NSRange?
+    /// Le texte mis en forme, sans les marqueurs.
+    public var content: NSRange
 
-    public init(open: NSRange, close: NSRange) {
+    public init(open: NSRange, close: NSRange? = nil, content: NSRange) {
         self.open = open
         self.close = close
+        self.content = content
     }
 
-    /// Du `<` de la balise ouvrante au `>` de la fermante.
-    public var span: NSRange { NSUnionRange(open, close) }
-    /// Le texte coloré, entre les deux balises.
-    public var content: NSRange { NSRange(location: NSMaxRange(open), length: close.location - NSMaxRange(open)) }
+    /// Marqueur de début de ligne (titre, citation).
+    public var isPrefix: Bool { close == nil }
+    /// Les caractères cachés.
+    public var markers: [NSRange] { [open] + (close.map { [$0] } ?? []) }
+    /// Du premier au dernier caractère caché (le marqueur seul pour un début de ligne).
+    public var span: NSRange { close.map { NSUnionRange(open, $0) } ?? open }
 }
 
-/// Curseur et effacement autour des balises cachées : on ne doit ni « buter » sur des
-/// caractères invisibles, ni casser une balise en effaçant.
+/// Curseur et effacement autour des marqueurs cachés : on ne doit ni « buter » sur des
+/// caractères invisibles, ni casser un marqueur en effaçant.
 public enum HiddenMarkup {
-    public static func tags(in text: String) -> [ColorTag] {
+    public static func tags(in text: String) -> [HiddenTag] {
         MarkdownStyle.spans(in: text).compactMap { span in
-            guard case .color = span.kind, span.markers.count == 2 else { return nil }
-            return ColorTag(open: span.markers[0], close: span.markers[1])
+            switch span.markers.count {
+            case 1: return HiddenTag(open: span.markers[0], content: span.content)
+            case 2: return HiddenTag(open: span.markers[0], close: span.markers[1], content: span.content)
+            default: return nil
+            }
         }
     }
 
     // MARK: Curseur
 
-    /// Nouvelle position du curseur : il traverse les balises cachées comme si elles n'existaient pas.
-    public static func adjustCaret(from old: Int, to new: Int, tags: [ColorTag], length: Int) -> Int {
+    /// Nouvelle position du curseur : il traverse les marqueurs cachés comme s'ils n'existaient pas.
+    public static func adjustCaret(from old: Int, to new: Int, tags: [HiddenTag], length: Int) -> Int {
         guard !tags.isEmpty, new != old else { return new }
-        let hidden = HiddenSet(tags)
+        return afterPrefix(moved(from: old, to: new, hidden: HiddenSet(tags), length: length), tags: tags)
+    }
+
+    private static func moved(from old: Int, to new: Int, hidden: HiddenSet, length: Int) -> Int {
         if new > old {
             if (old..<new).allSatisfy(hidden.contains) {
                 // Seuls des caractères cachés ont été franchis : on avance jusqu'au prochain visible.
@@ -51,56 +65,81 @@ public enum HiddenMarkup {
         return new
     }
 
+    /// Le début d'une ligne de titre ou de citation, avant son `## ` caché, devient le début du texte.
+    private static func afterPrefix(_ position: Int, tags: [HiddenTag]) -> Int {
+        tags.first { $0.isPrefix && $0.open.location == position }.map { NSMaxRange($0.open) } ?? position
+    }
+
     // MARK: Effacement et saisie
 
-    /// Comment faire une modification de l'utilisateur sans abîmer une balise :
+    /// Comment faire une modification de l'utilisateur sans abîmer un marqueur :
     /// effacer `deletions` (de la fin vers le début), puis insérer le texte tapé à `insertAt`.
     public struct Plan: Equatable, Sendable {
         public var deletions: [NSRange]
         public var insertAt: Int
     }
 
-    /// `nil` : la modification ne touche aucune balise, elle peut se faire telle quelle.
+    /// `nil` : la modification ne touche aucun marqueur, elle peut se faire telle quelle.
     public static func plan(
         replacing range: NSRange,
-        replacementIsEmpty: Bool,
+        with replacement: String,
         caret: NSRange,
-        tags: [ColorTag],
+        tags: [HiddenTag],
         length: Int
     ) -> Plan? {
         guard !tags.isEmpty else { return nil }
         let hidden = HiddenSet(tags)
+        let prefixes = tags.filter(\.isPrefix)
 
-        // Saisie au milieu d'une balise : on la fait juste après.
+        // Saisie.
         if range.length == 0 {
-            return hidden.isStrictlyInside(range.location)
-                ? Plan(deletions: [], insertAt: hidden.runEnd(from: range.location))
-                : nil
+            let location = range.location
+            if replacement == "\n", let prefix = prefixes.first(where: { NSMaxRange($0.open) == location }) {
+                // Retour au début d'un titre : une ligne vide au-dessus, le titre reste un titre.
+                return Plan(deletions: [], insertAt: prefix.open.location)
+            }
+            if replacement != "\n", let prefix = prefixes.first(where: { $0.open.location == location }) {
+                // Avant le `## ` caché : on écrit dans le titre.
+                return Plan(deletions: [], insertAt: NSMaxRange(prefix.open))
+            }
+            // Au milieu d'un marqueur : juste après.
+            return hidden.isStrictlyInside(location) ? Plan(deletions: [], insertAt: hidden.runEnd(from: location)) : nil
         }
 
-        // Tout le texte coloré effacé : la balise part avec lui.
-        if replacementIsEmpty, let tag = tags.first(where: { $0.content == range }) {
-            return Plan(deletions: [tag.span], insertAt: tag.span.location)
+        if replacement.isEmpty {
+            // Tout le texte mis en forme effacé : ses marqueurs partent avec lui.
+            if let span = enclosingSpan(of: range, tags: tags) {
+                return Plan(deletions: [span], insertAt: span.location)
+            }
+            // ⌫ au début d'un titre ou d'une citation : il redevient du texte.
+            if caret.length == 0, caret.location == NSMaxRange(range),
+               let prefix = prefixes.first(where: { NSMaxRange($0.open) == caret.location }) {
+                return Plan(deletions: [prefix.open], insertAt: prefix.open.location)
+            }
+            // Fin de ligne effacée devant un titre : son texte rejoint la ligne d'avant, sans le `## `.
+            if let prefix = prefixes.first(where: { $0.open.location == NSMaxRange(range) }) {
+                return Plan(deletions: [range, prefix.open], insertAt: range.location)
+            }
         }
 
-        // Balises touchées dont la paire n'est pas entièrement effacée : on les garde.
+        // Marqueurs touchés dont l'ensemble n'est pas entièrement effacé : on les garde.
         let kept = tags.flatMap { tag -> [NSRange] in
             let span = tag.span
             guard NSIntersectionRange(span, range).length > 0 else { return [] }
             let whollyInside = span.location >= range.location && NSMaxRange(span) <= NSMaxRange(range)
             if whollyInside { return [] }
-            return [tag.open, tag.close].filter { NSIntersectionRange($0, range).length > 0 }
+            return tag.markers.filter { NSIntersectionRange($0, range).length > 0 }
         }
         guard !kept.isEmpty else { return nil }
         let pieces = subtract(kept, from: range)
         if !pieces.isEmpty {
             return Plan(deletions: pieces, insertAt: pieces[0].location)
         }
-        guard replacementIsEmpty else {
+        guard replacement.isEmpty else {
             return Plan(deletions: [], insertAt: hidden.runStart(from: range.location))
         }
 
-        // ⌫ ou ⌦ contre une balise : on efface le caractère visible voisin.
+        // ⌫ ou ⌦ contre un marqueur : on efface le caractère visible voisin.
         let backward = caret.length == 0 && NSMaxRange(range) == caret.location
         var position: Int
         if backward {
@@ -113,10 +152,21 @@ public enum HiddenMarkup {
         guard position >= 0, position < length else {
             return Plan(deletions: [], insertAt: caret.location)
         }
-        var piece = NSRange(location: position, length: 1)
-        // Dernier caractère d'un texte coloré : la balise part avec lui.
-        if let tag = tags.first(where: { $0.content == piece }) { piece = tag.span }
+        // Dernier caractère d'un texte mis en forme : ses marqueurs partent avec lui.
+        let piece = enclosingSpan(of: NSRange(location: position, length: 1), tags: tags) ?? NSRange(location: position, length: 1)
         return Plan(deletions: [piece], insertAt: piece.location)
+    }
+
+    /// Si `range` est tout le texte d'une mise en forme en paire, cette mise en forme entière,
+    /// et ainsi de suite vers l'extérieur (`<span>**mot**</span>`).
+    private static func enclosingSpan(of range: NSRange, tags: [HiddenTag]) -> NSRange? {
+        var current = range
+        var found = false
+        while let tag = tags.first(where: { !$0.isPrefix && $0.content == current }) {
+            current = tag.span
+            found = true
+        }
+        return found ? current : nil
     }
 
     private static func subtract(_ removed: [NSRange], from range: NSRange) -> [NSRange] {
@@ -131,12 +181,12 @@ public enum HiddenMarkup {
         return pieces
     }
 
-    /// Positions cachées (caractères des balises).
+    /// Positions cachées (caractères des marqueurs).
     private struct HiddenSet {
         let ranges: [NSRange]
 
-        init(_ tags: [ColorTag]) {
-            ranges = tags.flatMap { [$0.open, $0.close] }
+        init(_ tags: [HiddenTag]) {
+            ranges = tags.flatMap(\.markers)
         }
 
         func contains(_ index: Int) -> Bool {

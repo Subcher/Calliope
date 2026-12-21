@@ -102,7 +102,7 @@ final class EditorProxy {
         return InlineFormatting.blockKind(in: textView.string, at: textView.selectedRange().location)
     }
 
-    /// Modification de l'utilisateur réécrite pour ne pas abîmer une balise de couleur cachée.
+    /// Modification de l'utilisateur réécrite pour ne pas abîmer un marqueur caché.
     func perform(_ plan: HiddenMarkup.Plan, inserting text: String) {
         guard let textView else { return }
         let ns = textView.string as NSString
@@ -180,8 +180,6 @@ struct MarkdownEditor: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDelegate {
         var parent: MarkdownEditor
-        /// Lignes dont les marqueurs sont visibles (celles du curseur).
-        private var activeLines = NSRange(location: NSNotFound, length: 0)
         private weak var textView: NSTextView?
         private var toolbarUpdate: Task<Void, Never>?
 
@@ -192,8 +190,7 @@ struct MarkdownEditor: NSViewRepresentable {
         func restyle(_ textView: NSTextView) {
             // Pendant une saisie composée (accent circonflexe, tréma…), on ne touche à rien.
             guard !textView.hasMarkedText() else { return }
-            activeLines = MarkdownStyle.activeLines(in: textView.string, selection: textView.selectedRange())
-            MarkdownHighlighter.apply(to: textView, activeLines: activeLines)
+            MarkdownHighlighter.apply(to: textView)
         }
 
         func textDidChange(_ notification: Notification) {
@@ -203,15 +200,17 @@ struct MarkdownEditor: NSViewRepresentable {
             parent.proxy.revision += 1
         }
 
-        // MARK: Balises de couleur cachées
+        // MARK: Marqueurs cachés
 
-        /// Le curseur franchit les balises cachées d'un seul coup.
+        /// Le curseur franchit les marqueurs cachés d'un seul coup.
         func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange old: NSRange, toCharacterRange new: NSRange) -> NSRange {
             let text = textView.string
-            guard new.length == 0, !textView.hasMarkedText(), text.contains("<span") else { return new }
+            guard new.length == 0, !textView.hasMarkedText() else { return new }
+            let tags = HiddenMarkup.tags(in: text)
+            guard !tags.isEmpty else { return new }
             let ns = text as NSString
             let from = new.location >= NSMaxRange(old) ? NSMaxRange(old) : old.location
-            var location = HiddenMarkup.adjustCaret(from: from, to: new.location, tags: HiddenMarkup.tags(in: text), length: ns.length)
+            var location = HiddenMarkup.adjustCaret(from: from, to: new.location, tags: tags, length: ns.length)
             if location < ns.length {
                 let composed = ns.rangeOfComposedCharacterSequence(at: location)
                 if composed.location < location { location = NSMaxRange(composed) }
@@ -219,7 +218,7 @@ struct MarkdownEditor: NSViewRepresentable {
             return NSRange(location: location, length: 0)
         }
 
-        /// Effacer ou taper contre une balise cachée : on agit sur le texte visible, pas sur la balise.
+        /// Effacer ou taper contre un marqueur caché : on agit sur le texte visible, pas sur le marqueur.
         func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
             let text = textView.string
             guard let replacement = replacementString,
@@ -227,10 +226,9 @@ struct MarkdownEditor: NSViewRepresentable {
                   !textView.hasMarkedText(),
                   textView.undoManager?.isUndoing != true,
                   textView.undoManager?.isRedoing != true,
-                  text.contains("<span"),
                   let plan = HiddenMarkup.plan(
                       replacing: range,
-                      replacementIsEmpty: replacement.isEmpty,
+                      with: replacement,
                       caret: textView.selectedRange(),
                       tags: HiddenMarkup.tags(in: text),
                       length: (text as NSString).length
@@ -302,10 +300,6 @@ struct MarkdownEditor: NSViewRepresentable {
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
-            // Le curseur change de ligne : on montre ses marqueurs et on cache ceux de l'ancienne.
-            let lines = MarkdownStyle.activeLines(in: textView.string, selection: textView.selectedRange())
-            if lines != activeLines { restyle(textView) }
-
             scheduleToolbarUpdate(textView)
             let length = textView.selectedRange().length
             let proxy = parent.proxy
@@ -387,7 +381,7 @@ enum MarkdownHighlighter {
         return paragraph
     }
 
-    static func apply(to textView: NSTextView, activeLines: NSRange) {
+    static func apply(to textView: NSTextView) {
         guard let storage = textView.textStorage else { return }
         let text = storage.string
         let whole = NSRange(location: 0, length: storage.length)
@@ -433,13 +427,7 @@ enum MarkdownHighlighter {
                 }
             }
         }
-        // Les marqueurs restent discrets, même dans un passage coloré.
-        for span in spans where !span.alwaysHidden {
-            for marker in span.markers {
-                storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: marker)
-            }
-        }
-        for marker in MarkdownStyle.hiddenMarkers(spans, activeLines: activeLines) {
+        for marker in MarkdownStyle.hiddenMarkers(spans) {
             storage.addAttribute(.markdownHidden, value: true, range: marker)
         }
         storage.endEditing()

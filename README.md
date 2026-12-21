@@ -80,9 +80,11 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
 
 - **Séances** : ⌘N crée une séance ; la liste de gauche est triée par date de modification.
 - **Éditeur** : on voit la mise en forme (titres, **gras**, *italique*, puces, citations, liens),
-  sans les caractères Markdown (`##`, `**`, `-`…). Ils réapparaissent seulement sur la ligne du
-  curseur, pour les retoucher. Pour mettre en forme, tapez-les : `## ` en début de ligne pour un
-  titre, `**mot**` pour du gras, `- ` pour une puce. Le texte enregistré reste du Markdown.
+  sans jamais afficher les caractères Markdown (`##`, `**`, `[…](…)`…) ; le curseur les saute.
+  Mettez en forme avec la barre ou les raccourcis ci-dessous, ou tapez le Markdown : `## ` en début
+  de ligne pour un titre, `**mot**` pour du gras, `- ` pour une puce (les caractères disparaissent
+  dès que la forme est reconnue). ⌫ au début d'un titre ou d'une citation le remet en texte.
+  Le texte enregistré reste du Markdown.
   ⌘Z annule aussi les insertions de la dictée et de l'assistant.
 - **Barre de mise en forme** (comme dans Notion) : sélectionnez du texte, une barre apparaît
   au-dessus.
@@ -96,8 +98,7 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   ⌘⌥1/2/3 titres, ⌘⌥5 liste à puces, ⌘⌥6 liste numérotée.
 
   Le Markdown n'a pas de couleurs : elles sont enregistrées en HTML,
-  `<span style="color:#D44C47">texte</span>`. Calliope cache ces balises (même sur la ligne du
-  curseur) et le curseur les saute ; une autre app Markdown les affichera en couleur si elle
+  `<span style="color:#D44C47">texte</span>`. Calliope cache ces balises et le curseur les saute ; une autre app Markdown les affichera en couleur si elle
   lit le HTML, sinon telles quelles.
 - **Assistant** (panneau de droite, bouton ✨) : chaque action porte sur la sélection, ou sur
   toute la séance s'il n'y en a pas. La réponse arrive au fil de l'eau ; avec gemma4, le modèle
