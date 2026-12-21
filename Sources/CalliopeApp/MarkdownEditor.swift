@@ -183,7 +183,7 @@ struct MarkdownEditor: NSViewRepresentable {
         /// Lignes dont les marqueurs sont visibles (celles du curseur).
         private var activeLines = NSRange(location: NSNotFound, length: 0)
         private weak var textView: NSTextView?
-        private var toolbarUpdate: DispatchWorkItem?
+        private var toolbarUpdate: Task<Void, Never>?
 
         init(parent: MarkdownEditor) {
             self.parent = parent
@@ -256,27 +256,26 @@ struct MarkdownEditor: NSViewRepresentable {
             )
         }
 
-        @objc private func viewMoved(_ notification: Notification) {
+        @MainActor @objc private func viewMoved(_ notification: Notification) {
             guard let textView, parent.proxy.selectionFrame != nil else { return }
             updateToolbarFrame(textView)
         }
 
         /// Place la barre peu après la fin de la sélection (pas pendant qu'on glisse la souris).
-        private func scheduleToolbarUpdate(_ textView: NSTextView) {
+        @MainActor private func scheduleToolbarUpdate(_ textView: NSTextView) {
             toolbarUpdate?.cancel()
             guard textView.selectedRange().length > 0 else {
                 if parent.proxy.selectionFrame != nil { parent.proxy.selectionFrame = nil }
                 return
             }
-            let work = DispatchWorkItem { [weak self, weak textView] in
-                guard let self, let textView else { return }
+            toolbarUpdate = Task { @MainActor [weak self, weak textView] in
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled, let self, let textView else { return }
                 self.updateToolbarFrame(textView)
             }
-            toolbarUpdate = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
         }
 
-        private func updateToolbarFrame(_ textView: NSTextView) {
+        @MainActor private func updateToolbarFrame(_ textView: NSTextView) {
             let proxy = parent.proxy
             let range = textView.selectedRange()
             guard range.length > 0,
