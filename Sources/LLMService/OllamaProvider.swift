@@ -28,6 +28,7 @@ public struct OllamaProvider: LLMProvider {
         struct Options: Encodable {
             var temperature: Double?
             var num_ctx: Int?
+            var num_predict: Int?
         }
 
         var model: String
@@ -38,9 +39,15 @@ public struct OllamaProvider: LLMProvider {
     }
 
     struct ChatChunk: Decodable {
-        struct Message: Decodable { var content: String? }
+        struct Message: Decodable {
+            var content: String?
+            /// Raisonnement des modèles « qui réfléchissent », séparé de la réponse par Ollama.
+            var thinking: String?
+        }
         var message: Message?
         var done: Bool?
+        /// Raison de l'arrêt sur la dernière ligne : "stop" (fin normale) ou "length" (limite atteinte).
+        var done_reason: String?
         var error: String?
         // Statistiques présentes sur la dernière ligne (durées en nanosecondes).
         var total_duration: Int64?
@@ -62,9 +69,9 @@ public struct OllamaProvider: LLMProvider {
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // La génération peut être longue sur un gros modèle : délai généreux entre deux fragments.
         urlRequest.timeoutInterval = 300
-        let options: ChatBody.Options? = (request.temperature == nil && request.contextLength == nil)
+        let options: ChatBody.Options? = (request.temperature == nil && request.contextLength == nil && request.maxOutputTokens == nil)
             ? nil
-            : .init(temperature: request.temperature, num_ctx: request.contextLength)
+            : .init(temperature: request.temperature, num_ctx: request.contextLength, num_predict: request.maxOutputTokens)
         let body = ChatBody(model: request.model, messages: request.messages, stream: true, options: options, keep_alive: keepAlive)
         urlRequest.httpBody = try JSONEncoder().encode(body)
         return urlRequest
@@ -72,14 +79,14 @@ public struct OllamaProvider: LLMProvider {
 
     /// Décode une ligne NDJSON. Renvoie le fragment de texte (éventuellement vide) et l'indicateur de fin.
     static func parseChunk(_ line: String, model: String) throws -> (text: String, done: Bool) {
-        let (text, stats) = try parseLine(line, model: model)
-        return (text, stats != nil)
+        let parsed = try parseLine(line, model: model)
+        return (parsed.text, parsed.stats != nil)
     }
 
     /// Décode une ligne NDJSON ; `stats` n'est renseigné que sur la dernière ligne (`done: true`).
-    static func parseLine(_ line: String, model: String) throws -> (text: String, stats: OllamaGenerationStats?) {
+    static func parseLine(_ line: String, model: String) throws -> (text: String, thinking: String, stats: OllamaGenerationStats?) {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return ("", nil) }
+        guard !trimmed.isEmpty else { return ("", "", nil) }
         let chunk: ChatChunk
         do {
             chunk = try JSONDecoder().decode(ChatChunk.self, from: Data(trimmed.utf8))
@@ -92,8 +99,11 @@ public struct OllamaProvider: LLMProvider {
             }
             throw LLMError.provider(message)
         }
-        guard chunk.done == true else { return (chunk.message?.content ?? "", nil) }
+        let text = chunk.message?.content ?? ""
+        let thinking = chunk.message?.thinking ?? ""
+        guard chunk.done == true else { return (text, thinking, nil) }
         let stats = OllamaGenerationStats(
+            stoppedAtTokenLimit: chunk.done_reason == "length",
             totalDuration: chunk.total_duration.map(Self.seconds),
             loadDuration: chunk.load_duration.map(Self.seconds),
             promptTokens: chunk.prompt_eval_count,
@@ -101,7 +111,7 @@ public struct OllamaProvider: LLMProvider {
             outputTokens: chunk.eval_count,
             outputDuration: chunk.eval_duration.map(Self.seconds)
         )
-        return (chunk.message?.content ?? "", stats)
+        return (text, thinking, stats)
     }
 
     private static func seconds(_ nanoseconds: Int64) -> Double { Double(nanoseconds) / 1_000_000_000 }
@@ -134,7 +144,8 @@ public struct OllamaProvider: LLMProvider {
                 do {
                     let urlRequest = try makeChatRequest(request)
                     for try await line in http.lines(for: urlRequest) {
-                        let (text, stats) = try Self.parseLine(line, model: request.model)
+                        let (text, thinking, stats) = try Self.parseLine(line, model: request.model)
+                        if !thinking.isEmpty { continuation.yield(.thinking(thinking)) }
                         if !text.isEmpty { continuation.yield(.text(text)) }
                         if let stats {
                             continuation.yield(.finished(stats))
@@ -196,14 +207,18 @@ public struct OllamaProvider: LLMProvider {
     }
 }
 
-/// Événement du flux Ollama : fragment de texte, puis statistiques finales.
+/// Événement du flux Ollama : fragments de réflexion éventuels, fragments de texte, puis statistiques finales.
 public enum OllamaStreamEvent: Sendable, Equatable {
+    /// Raisonnement du modèle (modèles « qui réfléchissent ») : ne fait pas partie de la réponse.
+    case thinking(String)
     case text(String)
     case finished(OllamaGenerationStats)
 }
 
 /// Statistiques renvoyées par Ollama en fin de génération (durées en secondes).
 public struct OllamaGenerationStats: Sendable, Equatable {
+    /// La génération a été coupée par la limite `maxOutputTokens` (réponse probablement incomplète).
+    public var stoppedAtTokenLimit: Bool = false
     public var totalDuration: Double?
     public var loadDuration: Double?
     public var promptTokens: Int?

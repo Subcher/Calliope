@@ -30,8 +30,8 @@ public struct PreparedPrompt: Sendable, Equatable {
     public var messages: [LLMMessage]
     public var temperature: Double?
 
-    public func request(model: String, contextLength: Int?) -> LLMRequest {
-        LLMRequest(model: model, messages: messages, temperature: temperature, contextLength: contextLength)
+    public func request(model: String, contextLength: Int?, maxOutputTokens: Int? = nil) -> LLMRequest {
+        LLMRequest(model: model, messages: messages, temperature: temperature, contextLength: contextLength, maxOutputTokens: maxOutputTokens)
     }
 }
 

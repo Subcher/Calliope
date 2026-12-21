@@ -137,7 +137,14 @@ swift run -c release calliope-bench whisper --audio ~/Desktop/dictee.m4a
 Le modèle Whisper est téléchargé au premier lancement (≈ 632 Mo) dans
 `~/Library/Application Support/Calliope/WhisperModels`.
 
-Les résultats sont écrits dans `bench-results/` : un tableau récapitulatif et les textes générés.
+**Garde-fous.** Chaque tâche est limitée à 3 000 tokens et 10 minutes ; elle s'arrête aussi
+d'elle-même si le modèle n'envoie plus que des espaces (« boucle d'espaces »). Toutes les 10 s
+sans texte visible, une ligne d'état indique ce qui arrive réellement : réflexion du modèle,
+espaces, ou rien. Les limites se règlent avec `--max-tokens` et `--timeout` (en secondes).
+Pour arrêter le benchmark à tout moment : `Ctrl + C`.
+
+Les résultats sont écrits dans `bench-results/` : un tableau récapitulatif (colonne « Fin » :
+normale, limite de tokens, délai dépassé ou boucle d'espaces) et les textes générés.
 Relisez ces textes pour juger la qualité du français.
 
 ## Organisation du code

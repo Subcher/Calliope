@@ -71,6 +71,122 @@ func benchPrompts() throws -> [BenchPrompt] {
     ]
 }
 
+/// Résultat d'une tâche du benchmark.
+struct BenchRun {
+    var output = ""
+    var thinking = ""
+    var thinkingCharacters: Int { thinking.count }
+    var firstToken: Double?
+    var stats: OllamaGenerationStats?
+    var timedOut = false
+    /// Le modèle n'envoyait plus que des espaces ou des retours à la ligne.
+    var blankLoop = false
+    var error: String?
+}
+
+/// Nombre de fragments blancs consécutifs au-delà duquel on considère que le modèle boucle.
+let blankLoopThreshold = 200
+
+/// Compteurs partagés entre la génération et l'affichage de progression.
+final class ProgressCounters: @unchecked Sendable {
+    private let lock = NSLock()
+    private var visible = 0
+    private var invisible = 0
+    private var thinking = 0
+    private var lastVisible = Date()
+
+    func record(text: String) {
+        lock.withLock {
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                invisible += 1
+            } else {
+                visible += 1
+                lastVisible = Date()
+            }
+        }
+    }
+
+    func recordThinking() { lock.withLock { thinking += 1 } }
+
+    func snapshot() -> (visible: Int, invisible: Int, thinking: Int, silence: TimeInterval) {
+        lock.withLock { (visible, invisible, thinking, Date().timeIntervalSince(lastVisible)) }
+    }
+}
+
+/// Lance une génération en affichant le texte au fil de l'eau.
+///
+/// Toutes les 15 s sans texte visible, une ligne d'état indique ce qui arrive réellement
+/// (réflexion du modèle, espaces, ou rien du tout) ; au-delà de `timeout`, la tâche est interrompue.
+func runWithProgress(provider: OllamaProvider, request: LLMRequest, timeout: TimeInterval) async -> BenchRun {
+    let counters = ProgressCounters()
+    let start = Date()
+
+    let generation = Task { () -> BenchRun in
+        var run = BenchRun()
+        var announcedThinking = false
+        var consecutiveBlanks = 0
+        do {
+            eventLoop: for try await event in provider.streamEvents(request) {
+                switch event {
+                case let .thinking(text):
+                    if !announcedThinking {
+                        print("[le modèle réfléchit avant de répondre…]")
+                        announcedThinking = true
+                    }
+                    run.thinking += text
+                    counters.recordThinking()
+                case let .text(text):
+                    if run.firstToken == nil { run.firstToken = Date().timeIntervalSince(start) }
+                    run.output += text
+                    counters.record(text: text)
+                    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        consecutiveBlanks += 1
+                        if consecutiveBlanks >= blankLoopThreshold {
+                            // Sortir de la boucle ferme la connexion : Ollama arrête de générer.
+                            run.blankLoop = true
+                            break eventLoop
+                        }
+                    } else {
+                        consecutiveBlanks = 0
+                    }
+                    print(text, terminator: "")
+                    fflush(stdout)
+                case let .finished(finalStats):
+                    run.stats = finalStats
+                }
+            }
+        } catch {
+            run.error = error.localizedDescription
+        }
+        return run
+    }
+
+    let watchdog = Task {
+        while !Task.isCancelled {
+            try await Task.sleep(nanoseconds: 15_000_000_000)
+            let elapsed = Date().timeIntervalSince(start)
+            if elapsed >= timeout {
+                generation.cancel()
+                return true
+            }
+            let state = counters.snapshot()
+            if state.silence >= 10 {
+                print("\n[\(Int(elapsed)) s écoulées — \(Int(state.silence)) s sans texte visible ; fragments reçus : \(state.visible) visibles, \(state.invisible) blancs, \(state.thinking) de réflexion]")
+                fflush(stdout)
+            }
+        }
+        return false
+    }
+
+    var run = await generation.value
+    watchdog.cancel()
+    if (try? await watchdog.value) == true {
+        run.timedOut = true
+        run.error = nil
+    }
+    return run
+}
+
 func benchOllama() async throws {
     let provider = OllamaProvider(baseURL: URL(string: option("--url") ?? "http://127.0.0.1:11434")!, keepAlive: "5m")
     let installed: [LLMModelInfo]
@@ -96,36 +212,45 @@ func benchOllama() async throws {
     guard !models.isEmpty else { return }
 
     let prompts = try benchPrompts()
+    // Garde-fous : un modèle qui boucle (espaces invisibles, répétitions) ne doit pas bloquer le test.
+    let maxTokens = option("--max-tokens").flatMap(Int.init) ?? 3000
+    let timeout = option("--timeout").flatMap(Double.init) ?? 600
+    print("Limites par tâche : \(maxTokens) tokens, \(Int(timeout)) s (options --max-tokens et --timeout).")
+
     var table = """
-    | Modèle | Tâche | Chargement (s) | 1er token (s) | Génération (tok/s) | Lecture prompt (tok/s) | Tokens produits | Mémoire |
-    |---|---|---|---|---|---|---|---|
+    | Modèle | Tâche | Fin | Chargement (s) | 1er token (s) | Génération (tok/s) | Lecture prompt (tok/s) | Tokens produits | Réflexion (caractères) | Mémoire (GPU) |
+    |---|---|---|---|---|---|---|---|---|---|
 
     """
 
     for model in models {
         print("\n=== \(model) ===")
         for (index, bench) in prompts.enumerated() {
-            let request = bench.prompt.request(model: model, contextLength: 8192)
-            let start = Date()
-            var firstToken: Double?
-            var output = ""
-            var stats: OllamaGenerationStats?
-            for try await event in provider.streamEvents(request) {
-                switch event {
-                case let .text(text):
-                    if firstToken == nil { firstToken = Date().timeIntervalSince(start) }
-                    output += text
-                    print(text, terminator: "")
-                    fflush(stdout)
-                case let .finished(finalStats):
-                    stats = finalStats
-                }
+            print("\n--- \(bench.id) ---")
+            let request = bench.prompt.request(model: model, contextLength: 8192, maxOutputTokens: maxTokens)
+            let run = await runWithProgress(provider: provider, request: request, timeout: timeout)
+            let ending: String
+            if run.blankLoop {
+                ending = "⚠︎ boucle d'espaces"
+            } else if run.timedOut {
+                ending = "⚠︎ délai dépassé"
+            } else if run.stats?.stoppedAtTokenLimit == true {
+                ending = "⚠︎ limite de tokens"
+            } else if let error = run.error {
+                ending = "⚠︎ erreur : \(error)"
+            } else {
+                ending = "normale"
             }
-            print("\n")
+            print("\n[\(bench.id) : fin \(ending)]\n")
             let memory = (try? await provider.loadedModels())?.first { $0.name.hasPrefix(model) }
-            table += "| \(model) | \(bench.id) | \(index == 0 ? format(stats?.loadDuration) : "—") | \(format(firstToken)) | \(format(stats?.outputTokensPerSecond)) | \(format(stats?.promptTokensPerSecond, 0)) | \(stats?.outputTokens.map(String.init) ?? "—") | \(memory.map { gigabytes($0.sizeBytes) } ?? "—") |\n"
+            let memoryText = memory.map { "\(gigabytes($0.sizeBytes)) (\(gigabytes($0.gpuBytes)))" } ?? "—"
+            table += "| \(model) | \(bench.id) | \(ending) | \(index == 0 ? format(run.stats?.loadDuration) : "—") | \(format(run.firstToken)) | \(format(run.stats?.outputTokensPerSecond)) | \(format(run.stats?.promptTokensPerSecond, 0)) | \(run.stats?.outputTokens.map(String.init) ?? "—") | \(run.thinkingCharacters) | \(memoryText) |\n"
             let fileName = "ollama-\(model.replacingOccurrences(of: ":", with: "_").replacingOccurrences(of: "/", with: "_"))-\(bench.id).md"
-            try write("# \(model) — \(bench.id)\n\n\(output)\n", to: fileName)
+            var content = "# \(model) — \(bench.id)\n\nFin : \(ending)\n\n\(run.output)\n"
+            if !run.thinking.isEmpty {
+                content += "\n---\n\n## Réflexion du modèle (hors réponse)\n\n\(run.thinking)\n"
+            }
+            try write(content, to: fileName)
         }
     }
 
@@ -211,7 +336,7 @@ default:
     print("""
     Usage :
       swift run calliope-bench system
-      swift run calliope-bench ollama [--models a,b,c] [--url http://127.0.0.1:11434]
+      swift run calliope-bench ollama [--models a,b,c] [--url http://127.0.0.1:11434] [--max-tokens 3000] [--timeout 600]
       swift run calliope-bench whisper --audio fichier.wav [--models m1,m2]
     """)
 }

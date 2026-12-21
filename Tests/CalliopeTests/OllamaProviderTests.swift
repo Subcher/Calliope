@@ -103,6 +103,56 @@ struct OllamaProviderTests {
         #expect(stats.loadDuration == 1)
     }
 
+    @Test func tokenLimitIsSentAndReported() async throws {
+        let http = FakeHTTPClient { _ in
+            .init(body: """
+            {"message":{"content":"Début"},"done":false}
+            {"message":{"content":""},"done":true,"done_reason":"length","eval_count":5,"eval_duration":1000000000}
+            """)
+        }
+        let limited = LLMRequest(model: "gemma4:12b", messages: [.user("U")], maxOutputTokens: 5)
+        var events: [OllamaStreamEvent] = []
+        for try await event in OllamaProvider(http: http).streamEvents(limited) {
+            events.append(event)
+        }
+        let sent = try #require(http.recordedRequests.first?.httpBody)
+        let body = try JSONSerialization.jsonObject(with: sent) as? [String: Any]
+        let options = body?["options"] as? [String: Any]
+        #expect(options?["num_predict"] as? Int == 5)
+        guard case let .finished(stats) = events.last else {
+            Issue.record("Statistiques absentes")
+            return
+        }
+        #expect(stats.stoppedAtTokenLimit)
+    }
+
+    @Test func thinkingIsSeparatedFromAnswer() async throws {
+        let http = FakeHTTPClient { _ in
+            .init(body: """
+            {"message":{"content":"","thinking":"Je réfléchis."},"done":false}
+            {"message":{"content":"Réponse"},"done":false}
+            {"message":{"content":""},"done":true,"done_reason":"stop"}
+            """)
+        }
+        var events: [OllamaStreamEvent] = []
+        for try await event in OllamaProvider(http: http).streamEvents(request) {
+            events.append(event)
+        }
+        #expect(events.prefix(2) == [.thinking("Je réfléchis."), .text("Réponse")])
+        guard case let .finished(stats) = events.last else {
+            Issue.record("Statistiques absentes")
+            return
+        }
+        #expect(!stats.stoppedAtTokenLimit)
+
+        // La réflexion n'apparaît jamais dans le texte inséré dans la séance.
+        var chunks: [String] = []
+        for try await chunk in OllamaProvider(http: http).streamCompletion(request) {
+            chunks.append(chunk)
+        }
+        #expect(chunks == ["Réponse"])
+    }
+
     @Test func loadedModelsReportMemory() async throws {
         let http = FakeHTTPClient { _ in
             .init(body: #"{"models":[{"name":"gemma4:12b","size":9000000000,"size_vram":9000000000}]}"#)

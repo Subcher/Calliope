@@ -25,12 +25,16 @@ public struct LLMRequest: Sendable, Equatable {
     public var temperature: Double?
     /// Taille de contexte souhaitée (tokens).
     public var contextLength: Int?
+    /// Nombre maximal de tokens générés ; `nil` = pas de limite.
+    /// Garde-fou utile : un modèle qui « boucle » (espaces, répétitions) ne s'arrête sinon jamais.
+    public var maxOutputTokens: Int?
 
-    public init(model: String, messages: [LLMMessage], temperature: Double? = nil, contextLength: Int? = nil) {
+    public init(model: String, messages: [LLMMessage], temperature: Double? = nil, contextLength: Int? = nil, maxOutputTokens: Int? = nil) {
         self.model = model
         self.messages = messages
         self.temperature = temperature
         self.contextLength = contextLength
+        self.maxOutputTokens = maxOutputTokens
     }
 }
 

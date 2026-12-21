@@ -15,6 +15,9 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var llmContextLength: Int
     /// Combien de temps Ollama garde le modèle en mémoire après une requête (format Ollama, ex. "10m").
     public var llmKeepAlive: String
+    /// Nombre maximal de tokens générés par réponse (`num_predict`) : garde-fou contre les boucles.
+    /// Une séance complète fait environ 1 000 à 2 000 tokens.
+    public var llmMaxOutputTokens: Int
 
     // MARK: Dictée
     /// Modèle WhisperKit choisi ; `nil` = recommandation selon la RAM.
@@ -43,6 +46,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         llmModel: String? = nil,
         llmContextLength: Int = 8192,
         llmKeepAlive: String = "10m",
+        llmMaxOutputTokens: Int = 4096,
         whisperModel: String? = nil,
         whisperLanguage: String = "fr",
         whisperVocabulary: String = AppSettings.defaultWhisperVocabulary,
@@ -56,6 +60,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.llmModel = llmModel
         self.llmContextLength = llmContextLength
         self.llmKeepAlive = llmKeepAlive
+        self.llmMaxOutputTokens = llmMaxOutputTokens
         self.whisperModel = whisperModel
         self.whisperLanguage = whisperLanguage
         self.whisperVocabulary = whisperVocabulary
@@ -74,6 +79,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         llmModel = try c.decodeIfPresent(String.self, forKey: .llmModel)
         llmContextLength = try c.decodeIfPresent(Int.self, forKey: .llmContextLength) ?? d.llmContextLength
         llmKeepAlive = try c.decodeIfPresent(String.self, forKey: .llmKeepAlive) ?? d.llmKeepAlive
+        llmMaxOutputTokens = try c.decodeIfPresent(Int.self, forKey: .llmMaxOutputTokens) ?? d.llmMaxOutputTokens
         whisperModel = try c.decodeIfPresent(String.self, forKey: .whisperModel)
         whisperLanguage = try c.decodeIfPresent(String.self, forKey: .whisperLanguage) ?? d.whisperLanguage
         whisperVocabulary = try c.decodeIfPresent(String.self, forKey: .whisperVocabulary) ?? d.whisperVocabulary

@@ -49,15 +49,12 @@ public struct URLSessionHTTPClient: HTTPClient {
             let task = Task {
                 do {
                     #if canImport(FoundationNetworking)
-                    // Linux : pas de `bytes(for:)`, on lit tout puis on découpe (suffisant pour les tests).
-                    let (data, response) = try await session.data(for: request)
-                    guard let http = response as? HTTPURLResponse else { throw HTTPError.notHTTP }
-                    guard (200..<300).contains(http.statusCode) else {
-                        throw HTTPError.status(code: http.statusCode, body: String(decoding: data, as: UTF8.self))
-                    }
-                    for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {
+                    // Linux (tests uniquement) : pas de `bytes(for:)`, on passe par un délégué
+                    // qui transmet les lignes au fil de l'eau, comme sur macOS.
+                    let lines = LinuxLineStreamer.stream(request)
+                    for try await line in lines {
                         try Task.checkCancellation()
-                        continuation.yield(String(line))
+                        continuation.yield(line)
                     }
                     #else
                     // macOS : vrai streaming, chaque ligne est transmise dès qu'elle arrive.
@@ -81,3 +78,58 @@ public struct URLSessionHTTPClient: HTTPClient {
         }
     }
 }
+
+#if canImport(FoundationNetworking)
+/// Lecture ligne à ligne d'une réponse HTTP sous Linux, où `URLSession.bytes(for:)` n'existe pas.
+/// Sert seulement à exécuter les tests et le benchmark dans un conteneur Linux.
+final class LinuxLineStreamer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let continuation: AsyncThrowingStream<String, Error>.Continuation
+    private var buffer = Data()
+    private var statusCode = 200
+
+    private init(continuation: AsyncThrowingStream<String, Error>.Continuation) {
+        self.continuation = continuation
+    }
+
+    static func stream(_ request: URLRequest) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let delegate = LinuxLineStreamer(continuation: continuation)
+            let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+            let task = session.dataTask(with: request)
+            continuation.onTermination = { _ in
+                task.cancel()
+                session.invalidateAndCancel()
+            }
+            task.resume()
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        buffer.append(data)
+        guard (200..<300).contains(statusCode) else { return }
+        while let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+            let line = buffer[buffer.startIndex..<newline]
+            buffer.removeSubrange(buffer.startIndex...newline)
+            continuation.yield(String(decoding: line, as: UTF8.self))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        defer { session.finishTasksAndInvalidate() }
+        if let error {
+            continuation.finish(throwing: error)
+        } else if !(200..<300).contains(statusCode) {
+            continuation.finish(throwing: HTTPError.status(code: statusCode, body: String(decoding: buffer, as: UTF8.self)))
+        } else {
+            if !buffer.isEmpty { continuation.yield(String(decoding: buffer, as: UTF8.self)) }
+            continuation.finish()
+        }
+    }
+}
+#endif
