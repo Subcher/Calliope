@@ -115,11 +115,22 @@ un certificat auto-signé :
    **Créer un certificat…**
 2. Nom : `Calliope Dev`, Type d'identité : *Racine auto-signée*, Type de certificat :
    *Signature de code*.
-3. Construisez ensuite avec :
+   Le nom doit être exactement `Calliope Dev` (majuscules et espace compris).
+3. Vérifiez qu'il est bien là (il peut être marqué « NOT_TRUSTED » : ce n'est pas gênant) :
+
+```bash
+security find-identity -p codesigning
+```
+
+4. Construisez ensuite avec :
 
 ```bash
 CALLIOPE_SIGN_IDENTITY="Calliope Dev" Scripts/make-app.sh
 ```
+
+Au premier passage, macOS peut demander le mot de passe de session pour que `codesign` utilise
+la clé : choisissez « Toujours autoriser ». Si le certificat est introuvable, le script le dit
+et signe « ad hoc » à la place.
 
 ## Jalon J0 : benchmark sur le Mac
 

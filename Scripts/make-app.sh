@@ -16,6 +16,19 @@ CONFIGURATION="${1:-release}"
 IDENTITY="${CALLIOPE_SIGN_IDENTITY:--}"
 APP="build/Calliope.app"
 
+# Le certificat demandé existe-t-il (avec sa clé privée) dans les trousseaux ?
+# Sinon, codesign échoue avec « The specified item could not be found in the keychain » :
+# on le signale clairement et on signe « ad hoc » pour que l'app fonctionne quand même.
+IDENTITIES="$(security find-identity -p codesigning 2>/dev/null || true)"
+if [ "$IDENTITY" != "-" ] && [[ "$IDENTITIES" != *"\"${IDENTITY}\""* ]]; then
+  echo "⚠︎ Certificat « ${IDENTITY} » introuvable dans les trousseaux."
+  echo "  Certificats de signature disponibles :"
+  echo "$IDENTITIES" | sed 's/^/    /'
+  echo "  Pour le créer : README, section « Signature stable »."
+  echo "  En attendant, l'app est signée « ad hoc » (macOS pourra redemander les autorisations)."
+  IDENTITY="-"
+fi
+
 echo "→ Compilation (${CONFIGURATION})…"
 swift build -c "$CONFIGURATION" --product Calliope
 BIN_DIR="$(swift build -c "$CONFIGURATION" --show-bin-path)"
