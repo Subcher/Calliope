@@ -112,6 +112,8 @@ qualité du français et de la structure. Il génère environ 19–21 tokens/s, 
 avant de répondre (1 000 à 2 500 tokens) : le premier mot arrive après 1 à 2 minutes.
 `mistral-nemo:12b` répond en quelques secondes (12–13 tokens/s), avec des textes plus courts
 et jugés moins bons. `gemma4:e4b` est écarté : 9,6 Go à télécharger, plus que le 12b.
+**Décision : la réflexion reste activée** (réglage par défaut du modèle). La qualité prime sur la
+rapidité ; l'app affichera « le modèle réfléchit… » pendant l'attente.
 
 Ces valeurs sont des **points de départ**. Tout reste modifiable
 dans les réglages.

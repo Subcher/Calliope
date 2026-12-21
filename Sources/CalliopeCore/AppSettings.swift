@@ -20,6 +20,9 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// pour gemma4 (mesuré au benchmark J0).
     public var llmMaxOutputTokens: Int
     /// Réflexion préalable du modèle : `nil` = défaut du modèle, `false` = réponses plus rapides.
+    /// Décision J0 : `nil` par défaut. gemma4 réfléchit alors de lui-même, ce qui donne une meilleure
+    /// qualité. On n'envoie pas `true` explicitement : Ollama refuserait la requête pour un modèle
+    /// sans réflexion, comme mistral-nemo.
     public var llmThinking: Bool?
 
     // MARK: Dictée
