@@ -123,7 +123,7 @@ struct BlockTests {
 @Suite("Retour dans une liste")
 struct BlockContinuationTests {
     private func press(_ text: String, at location: Int) -> String? {
-        BlockContinuation.onReturn(in: text, selection: NSRange(location: location, length: 0))?.applied(to: text)
+        BlockContinuation.continueList(in: text, selection: NSRange(location: location, length: 0))?.applied(to: text)
     }
 
     @Test func continuesLists() {

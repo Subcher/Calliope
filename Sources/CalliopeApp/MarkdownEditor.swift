@@ -423,7 +423,7 @@ struct MarkdownEditor: NSViewRepresentable {
                 }
                 return true
             }
-            if let edit = BlockContinuation.onReturn(in: text, selection: selection) {
+            if let edit = BlockContinuation.continueList(in: text, selection: selection) {
                 proxy.apply(edit)
                 return true
             }

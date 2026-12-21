@@ -8,7 +8,7 @@ public enum BlockContinuation {
     )
 
     /// `nil` : Retour normal.
-    public static func onReturn(in text: String, selection: NSRange) -> TextEdit? {
+    public static func continueList(in text: String, selection: NSRange) -> TextEdit? {
         guard selection.length == 0 else { return nil }
         let ns = text as NSString
         let line = ns.lines(in: NSRange(location: selection.location, length: 0))[0]
