@@ -213,9 +213,18 @@ func benchOllama() async throws {
 
     let prompts = try benchPrompts()
     // Garde-fous : un modèle qui boucle (espaces invisibles, répétitions) ne doit pas bloquer le test.
-    let maxTokens = option("--max-tokens").flatMap(Int.init) ?? 3000
+    // Les tokens de réflexion comptent dans la limite : gemma4 en produit 1 000 à 2 500 par tâche.
+    let maxTokens = option("--max-tokens").flatMap(Int.init) ?? 5000
     let timeout = option("--timeout").flatMap(Double.init) ?? 600
-    print("Limites par tâche : \(maxTokens) tokens, \(Int(timeout)) s (options --max-tokens et --timeout).")
+    let thinking: Bool?
+    switch option("--think") {
+    case "off": thinking = false
+    case "on": thinking = true
+    default: thinking = nil
+    }
+    let thinkingLabel = thinking.map { $0 ? "réflexion activée" : "réflexion désactivée" } ?? "réflexion : défaut du modèle"
+    let fileSuffix = thinking.map { $0 ? "-reflexion" : "-sans-reflexion" } ?? ""
+    print("Limites par tâche : \(maxTokens) tokens, \(Int(timeout)) s (options --max-tokens et --timeout) ; \(thinkingLabel) (option --think on|off).")
 
     var table = """
     | Modèle | Tâche | Fin | Chargement (s) | 1er token (s) | Génération (tok/s) | Lecture prompt (tok/s) | Tokens produits | Réflexion (caractères) | Mémoire (GPU) |
@@ -227,7 +236,7 @@ func benchOllama() async throws {
         print("\n=== \(model) ===")
         for (index, bench) in prompts.enumerated() {
             print("\n--- \(bench.id) ---")
-            let request = bench.prompt.request(model: model, contextLength: 8192, maxOutputTokens: maxTokens)
+            let request = bench.prompt.request(model: model, contextLength: 8192, maxOutputTokens: maxTokens, thinking: thinking)
             let run = await runWithProgress(provider: provider, request: request, timeout: timeout)
             let ending: String
             if run.blankLoop {
@@ -245,7 +254,7 @@ func benchOllama() async throws {
             let memory = (try? await provider.loadedModels())?.first { $0.name.hasPrefix(model) }
             let memoryText = memory.map { "\(gigabytes($0.sizeBytes)) (\(gigabytes($0.gpuBytes)))" } ?? "—"
             table += "| \(model) | \(bench.id) | \(ending) | \(index == 0 ? format(run.stats?.loadDuration) : "—") | \(format(run.firstToken)) | \(format(run.stats?.outputTokensPerSecond)) | \(format(run.stats?.promptTokensPerSecond, 0)) | \(run.stats?.outputTokens.map(String.init) ?? "—") | \(run.thinkingCharacters) | \(memoryText) |\n"
-            let fileName = "ollama-\(model.replacingOccurrences(of: ":", with: "_").replacingOccurrences(of: "/", with: "_"))-\(bench.id).md"
+            let fileName = "ollama-\(model.replacingOccurrences(of: ":", with: "_").replacingOccurrences(of: "/", with: "_"))-\(bench.id)\(fileSuffix).md"
             var content = "# \(model) — \(bench.id)\n\nFin : \(ending)\n\n\(run.output)\n"
             if !run.thinking.isEmpty {
                 content += "\n---\n\n## Réflexion du modèle (hors réponse)\n\n\(run.thinking)\n"
@@ -254,7 +263,13 @@ func benchOllama() async throws {
         }
     }
 
-    try write("# Benchmark Ollama\n\nRAM : \(SystemInfo.current.memoryGB) Go\n\n" + table, to: "ollama-resume.md")
+    // Un fichier par lancement (horodaté) pour ne pas écraser les comparaisons précédentes,
+    // plus `ollama-resume.md` qui contient toujours le dernier lancement.
+    let stamp = DateFormatter()
+    stamp.dateFormat = "yyyyMMdd-HHmmss"
+    let summary = "# Benchmark Ollama\n\nRAM : \(SystemInfo.current.memoryGB) Go ; \(thinkingLabel) ; limite \(maxTokens) tokens\n\n" + table
+    try write(summary, to: "ollama-resume-\(stamp.string(from: Date()))\(fileSuffix).md")
+    try write(summary, to: "ollama-resume.md")
     print(table)
     print("Textes générés et résumé dans \(outputDirectory.path) — relisez-les pour juger la qualité du français.")
 }
@@ -336,7 +351,7 @@ default:
     print("""
     Usage :
       swift run calliope-bench system
-      swift run calliope-bench ollama [--models a,b,c] [--url http://127.0.0.1:11434] [--max-tokens 3000] [--timeout 600]
+      swift run calliope-bench ollama [--models a,b,c] [--url http://127.0.0.1:11434] [--max-tokens 5000] [--timeout 600] [--think on|off]
       swift run calliope-bench whisper --audio fichier.wav [--models m1,m2]
     """)
 }

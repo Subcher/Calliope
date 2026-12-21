@@ -103,11 +103,17 @@ swift run calliope-bench system
 | RAM | LLM proposé | À comparer avec | Whisper |
 |---|---|---|---|
 | < 14 Go | `gemma4:e4b` | `gemma4:e2b` | large-v3-turbo compressé (≈ 632 Mo), déchargé après 2 min d'inactivité |
-| 14–22 Go | `gemma4:12b` | `gemma4:e4b`, `mistral-nemo:12b` | idem |
+| 14–22 Go | `gemma4:12b` ✅ validé | `mistral-nemo:12b` | idem |
 | 22–44 Go | `mistral-small3.2:24b` | `gemma4:26b`, `gemma4:12b` | idem, gardé en mémoire |
 | ≥ 44 Go | `mistral-small3.2:24b` | `gemma4:31b`, `gemma4:26b` | large-v3-turbo complet (≈ 1,6 Go) |
 
-Ces valeurs sont des **points de départ** à confirmer par le benchmark. Tout reste modifiable
+**Résultat J0 (MacBook Air M3, 16 Go).** `gemma4:12b` (7,6 Go) est nettement préféré pour la
+qualité du français et de la structure. Il génère environ 19–21 tokens/s, mais il « réfléchit »
+avant de répondre (1 000 à 2 500 tokens) : le premier mot arrive après 1 à 2 minutes.
+`mistral-nemo:12b` répond en quelques secondes (12–13 tokens/s), avec des textes plus courts
+et jugés moins bons. `gemma4:e4b` est écarté : 9,6 Go à télécharger, plus que le 12b.
+
+Ces valeurs sont des **points de départ**. Tout reste modifiable
 dans les réglages.
 
 **Tailles de téléchargement.** Les modèles Ollama pèsent de quelques Go à environ 20 Go :
@@ -142,6 +148,10 @@ d'elle-même si le modèle n'envoie plus que des espaces (« boucle d'espaces »
 sans texte visible, une ligne d'état indique ce qui arrive réellement : réflexion du modèle,
 espaces, ou rien. Les limites se règlent avec `--max-tokens` et `--timeout` (en secondes).
 Pour arrêter le benchmark à tout moment : `Ctrl + C`.
+
+**Réflexion du modèle.** `--think off` demande au modèle de répondre sans réflexion préalable
+(plus rapide, qualité à vérifier), `--think on` la force ; sans l'option, le modèle choisit.
+Les textes générés sans réflexion portent le suffixe `-sans-reflexion`.
 
 Les résultats sont écrits dans `bench-results/` : un tableau récapitulatif (colonne « Fin » :
 normale, limite de tokens, délai dépassé ou boucle d'espaces) et les textes générés.

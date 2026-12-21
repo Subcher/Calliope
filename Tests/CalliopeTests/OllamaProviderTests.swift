@@ -38,6 +38,7 @@ struct OllamaProviderTests {
         let options = body?["options"] as? [String: Any]
         #expect(options?["temperature"] as? Double == 0.3)
         #expect(options?["num_ctx"] as? Int == 4096)
+        #expect(body?["think"] == nil, "sans réglage, le défaut du modèle s'applique")
         let messages = body?["messages"] as? [[String: String]]
         #expect(messages?.map { $0["role"] ?? "" } == ["system", "user"])
     }
@@ -110,7 +111,7 @@ struct OllamaProviderTests {
             {"message":{"content":""},"done":true,"done_reason":"length","eval_count":5,"eval_duration":1000000000}
             """)
         }
-        let limited = LLMRequest(model: "gemma4:12b", messages: [.user("U")], maxOutputTokens: 5)
+        let limited = LLMRequest(model: "gemma4:12b", messages: [.user("U")], maxOutputTokens: 5, thinking: false)
         var events: [OllamaStreamEvent] = []
         for try await event in OllamaProvider(http: http).streamEvents(limited) {
             events.append(event)
@@ -119,6 +120,7 @@ struct OllamaProviderTests {
         let body = try JSONSerialization.jsonObject(with: sent) as? [String: Any]
         let options = body?["options"] as? [String: Any]
         #expect(options?["num_predict"] as? Int == 5)
+        #expect(body?["think"] as? Bool == false)
         guard case let .finished(stats) = events.last else {
             Issue.record("Statistiques absentes")
             return

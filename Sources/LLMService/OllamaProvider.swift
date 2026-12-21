@@ -36,6 +36,8 @@ public struct OllamaProvider: LLMProvider {
         var stream: Bool
         var options: Options?
         var keep_alive: String?
+        /// Paramètre de premier niveau de `/api/chat` ; absent = défaut du modèle.
+        var think: Bool?
     }
 
     struct ChatChunk: Decodable {
@@ -72,7 +74,7 @@ public struct OllamaProvider: LLMProvider {
         let options: ChatBody.Options? = (request.temperature == nil && request.contextLength == nil && request.maxOutputTokens == nil)
             ? nil
             : .init(temperature: request.temperature, num_ctx: request.contextLength, num_predict: request.maxOutputTokens)
-        let body = ChatBody(model: request.model, messages: request.messages, stream: true, options: options, keep_alive: keepAlive)
+        let body = ChatBody(model: request.model, messages: request.messages, stream: true, options: options, keep_alive: keepAlive, think: request.thinking)
         urlRequest.httpBody = try JSONEncoder().encode(body)
         return urlRequest
     }

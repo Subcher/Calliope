@@ -16,8 +16,11 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// Combien de temps Ollama garde le modèle en mémoire après une requête (format Ollama, ex. "10m").
     public var llmKeepAlive: String
     /// Nombre maximal de tokens générés par réponse (`num_predict`) : garde-fou contre les boucles.
-    /// Une séance complète fait environ 1 000 à 2 000 tokens.
+    /// Une séance complète fait environ 1 000 à 2 000 tokens, plus 1 000 à 2 500 tokens de réflexion
+    /// pour gemma4 (mesuré au benchmark J0).
     public var llmMaxOutputTokens: Int
+    /// Réflexion préalable du modèle : `nil` = défaut du modèle, `false` = réponses plus rapides.
+    public var llmThinking: Bool?
 
     // MARK: Dictée
     /// Modèle WhisperKit choisi ; `nil` = recommandation selon la RAM.
@@ -46,7 +49,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         llmModel: String? = nil,
         llmContextLength: Int = 8192,
         llmKeepAlive: String = "10m",
-        llmMaxOutputTokens: Int = 4096,
+        llmMaxOutputTokens: Int = 6144,
+        llmThinking: Bool? = nil,
         whisperModel: String? = nil,
         whisperLanguage: String = "fr",
         whisperVocabulary: String = AppSettings.defaultWhisperVocabulary,
@@ -61,6 +65,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.llmContextLength = llmContextLength
         self.llmKeepAlive = llmKeepAlive
         self.llmMaxOutputTokens = llmMaxOutputTokens
+        self.llmThinking = llmThinking
         self.whisperModel = whisperModel
         self.whisperLanguage = whisperLanguage
         self.whisperVocabulary = whisperVocabulary
@@ -80,6 +85,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         llmContextLength = try c.decodeIfPresent(Int.self, forKey: .llmContextLength) ?? d.llmContextLength
         llmKeepAlive = try c.decodeIfPresent(String.self, forKey: .llmKeepAlive) ?? d.llmKeepAlive
         llmMaxOutputTokens = try c.decodeIfPresent(Int.self, forKey: .llmMaxOutputTokens) ?? d.llmMaxOutputTokens
+        llmThinking = try c.decodeIfPresent(Bool.self, forKey: .llmThinking)
         whisperModel = try c.decodeIfPresent(String.self, forKey: .whisperModel)
         whisperLanguage = try c.decodeIfPresent(String.self, forKey: .whisperLanguage) ?? d.whisperLanguage
         whisperVocabulary = try c.decodeIfPresent(String.self, forKey: .whisperVocabulary) ?? d.whisperVocabulary

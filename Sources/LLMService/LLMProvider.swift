@@ -28,13 +28,18 @@ public struct LLMRequest: Sendable, Equatable {
     /// Nombre maximal de tokens générés ; `nil` = pas de limite.
     /// Garde-fou utile : un modèle qui « boucle » (espaces, répétitions) ne s'arrête sinon jamais.
     public var maxOutputTokens: Int?
+    /// Réflexion préalable des modèles qui la proposent (gemma4…) : `true`/`false`,
+    /// ou `nil` pour le comportement par défaut du modèle. Elle améliore souvent la réponse
+    /// mais retarde le premier mot d'une à deux minutes sur un Mac 16 Go.
+    public var thinking: Bool?
 
-    public init(model: String, messages: [LLMMessage], temperature: Double? = nil, contextLength: Int? = nil, maxOutputTokens: Int? = nil) {
+    public init(model: String, messages: [LLMMessage], temperature: Double? = nil, contextLength: Int? = nil, maxOutputTokens: Int? = nil, thinking: Bool? = nil) {
         self.model = model
         self.messages = messages
         self.temperature = temperature
         self.contextLength = contextLength
         self.maxOutputTokens = maxOutputTokens
+        self.thinking = thinking
     }
 }
 

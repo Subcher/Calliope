@@ -75,7 +75,10 @@ public struct ModelRecommendation: Sendable, Equatable {
         case .medium:
             return ModelRecommendation(
                 llmModel: "gemma4:12b",
-                llmAlternatives: ["gemma4:e4b", "mistral-nemo:12b"],
+                // Validé par le benchmark J0 sur MacBook Air M3 16 Go : gemma4:12b nettement préféré
+                // pour la qualité ; mistral-nemo:12b répond plus vite (pas de réflexion préalable).
+                // gemma4:e4b écarté : 9,6 Go à télécharger, plus que le 12b.
+                llmAlternatives: ["mistral-nemo:12b"],
                 whisperModel: whisper,
                 unloadWhisperWhenIdle: true
             )
