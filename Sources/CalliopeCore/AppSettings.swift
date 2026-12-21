@@ -118,13 +118,16 @@ public struct AppSettings: Codable, Sendable, Equatable {
     }
 
     /// Vocabulaire d'arts plastiques proposé par défaut (modifiable dans les réglages).
+    /// Vocabulaire par défaut. Seuls les termes rares ou les noms propres sont utiles : Whisper
+    /// connaît déjà « aquarelle » ou « composition ». Le prompt est limité à environ 600 caractères
+    /// (`WhisperPrompt.defaultMaxCharacters`) ; au-delà, les derniers termes sont ignorés.
+    /// Complété après le benchmark J0 : « encre » était transcrit « oncle ».
     public static let defaultWhisperVocabulary = """
-    arts plastiques, aquarelle, gouache, acrylique, pastel sec, pastel gras, fusain, sanguine, \
-    encre de Chine, lavis, brou de noix, cercle chromatique, couleurs primaires, couleurs secondaires, \
-    couleurs complémentaires, camaïeu, nuancier, dégradé, aplat, perspective, point de fuite, \
-    ligne d'horizon, composition, cadrage, hors-champ, collage, assemblage, monotype, linogravure, \
-    gravure, pochoir, frottage, empreinte, modelage, volume, installation, land art, \
-    Kandinsky, Matisse, Picasso, Miró, Klee, Mondrian, Soulages, Niki de Saint Phalle, Louise Bourgeois, \
-    Arcimboldo, Hokusai, Goldsworthy, Giacometti, Calder, Dubuffet, Basquiat
+    lavis, grisaille, camaïeu, sanguine, fusain, pastel gras, encre, encre de Chine, brou de noix, \
+    aplat, nuancier, cercle chromatique, couleurs complémentaires, point de fuite, hors-champ, \
+    monotype, linogravure, pochoir, frottage, tirage, tirage fantôme, rouleau encreur, plaque, \
+    ready-made, land art, Turner, Constable, Kandinsky, Matisse, Miró, Klee, Mondrian, Soulages, \
+    Niki de Saint Phalle, Louise Bourgeois, Arcimboldo, Hokusai, Goldsworthy, Giacometti, Calder, \
+    Dubuffet, Basquiat, Duchamp
     """
 }

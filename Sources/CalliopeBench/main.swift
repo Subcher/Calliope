@@ -302,8 +302,8 @@ func benchWhisper() async throws {
     print("Audio : \(format(duration)) s")
 
     var table = """
-    | Modèle | Chargement (s) | Transcription (s) | Vitesse (× temps réel) | Mémoire du processus |
-    |---|---|---|---|---|
+    | Modèle | Chargement (s) | Rechargement (s) | Transcription (s) | Vitesse (× temps réel) | Mémoire du processus |
+    |---|---|---|---|---|---|
 
     """
     var transcripts = ""
@@ -325,7 +325,13 @@ func benchWhisper() async throws {
         let memory = processFootprintBytes()
         await transcriber.unload()
         print(text)
-        table += "| \(model) | \(format(loadTime)) | \(format(elapsed)) | \(format(duration / max(elapsed, 0.001))) | \(gigabytes(memory)) |\n"
+        // Rechargement à chaud : c'est l'attente qu'on subit si Whisper a été déchargé après inactivité.
+        print("Mesure du rechargement…")
+        let reloadStart = Date()
+        try await transcriber.prepare()
+        let reloadTime = Date().timeIntervalSince(reloadStart)
+        await transcriber.unload()
+        table += "| \(model) | \(format(loadTime)) | \(format(reloadTime)) | \(format(elapsed)) | \(format(duration / max(elapsed, 0.001))) | \(gigabytes(memory)) |\n"
         transcripts += "## \(model)\n\n\(text)\n\n"
     }
     try write("# Benchmark Whisper\n\nAudio : \(format(duration)) s\n\n" + table + "\n" + transcripts, to: "whisper-resume.md")

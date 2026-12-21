@@ -51,6 +51,16 @@ public enum WhisperPrompt {
         return result
     }
 
+    /// Termes qui ne tiennent pas dans la limite et seront ignorés par Whisper
+    /// (pour avertir dans les réglages).
+    public static func omittedTerms(from vocabulary: String, maxCharacters: Int = defaultMaxCharacters) -> [String] {
+        let all = terms(from: vocabulary)
+        guard let prompt = build(vocabulary: vocabulary, maxCharacters: maxCharacters) else { return all }
+        let kept = prompt.split(separator: ":", maxSplits: 1).last.map(String.init) ?? ""
+        let keptCount = kept.split(separator: ",").count
+        return Array(all.dropFirst(keptCount))
+    }
+
     /// Texte du prompt : une phrase française naturelle suivie des termes.
     /// Renvoie `nil` si le vocabulaire est vide.
     public static func build(vocabulary: String, maxCharacters: Int = defaultMaxCharacters) -> String? {

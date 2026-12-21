@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import CalliopeCore
 @testable import AudioService
 @testable import STTService
 
@@ -90,6 +91,16 @@ struct SpeechTextTests {
         #expect(bounded.count <= 120)
         #expect(bounded.hasSuffix("."))
         #expect(WhisperPrompt.build(vocabulary: " , \n") == nil)
+    }
+
+    @Test func defaultVocabularyFitsEntirely() {
+        // Régression : l'ancien vocabulaire dépassait la limite et perdait ses 7 derniers noms.
+        #expect(WhisperPrompt.omittedTerms(from: AppSettings.defaultWhisperVocabulary).isEmpty)
+        #expect(WhisperPrompt.terms(from: AppSettings.defaultWhisperVocabulary).contains("Duchamp"))
+        let many = (1...200).map { "terme\($0)" }.joined(separator: ", ")
+        let omitted = WhisperPrompt.omittedTerms(from: many, maxCharacters: 120)
+        #expect(omitted.first == "terme\(200 - omitted.count + 1)")
+        #expect(omitted.last == "terme200")
     }
 
     @Test func removesKnownHallucinationsAndTags() {

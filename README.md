@@ -145,6 +145,11 @@ swift run -c release calliope-bench whisper --audio ~/Desktop/dictee.m4a
 Le modèle Whisper est téléchargé au premier lancement (≈ 632 Mo) dans
 `~/Library/Application Support/Calliope/WhisperModels`.
 
+**Résultat J0 (MacBook Air M3, 16 Go).** large-v3-turbo compressé : 67 s de dictée transcrites
+en 6 s (11 × le temps réel), environ 0,6 Go de mémoire, transcription jugée bonne. Le premier
+chargement a pris environ 6,5 minutes (téléchargement et préparation du modèle pour la puce), une
+seule fois. La colonne « Rechargement » mesure l'attente après un déchargement pour inactivité.
+
 **Garde-fous.** Chaque tâche est limitée à 3 000 tokens et 10 minutes ; elle s'arrête aussi
 d'elle-même si le modèle n'envoie plus que des espaces (« boucle d'espaces »). Toutes les 10 s
 sans texte visible, une ligne d'état indique ce qui arrive réellement : réflexion du modèle,
