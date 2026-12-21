@@ -100,7 +100,23 @@ struct SeanceEditor: View {
                 .padding(.bottom, 4)
             MarkdownEditor(text: contentBinding, proxy: app.editor)
                 .overlay { FormatToolbarOverlay(editor: app.editor) }
+                .overlay { SlashMenuOverlay(editor: app.editor) }
+                .sheet(item: tableBinding) { request in
+                    TableEditorView(
+                        request: request,
+                        onSave: { app.editor.saveTable(request, as: $0) },
+                        onDelete: { app.editor.deleteTable(request) },
+                        onCancel: { app.editor.tableEditing = nil }
+                    )
+                }
         }
+    }
+
+    private var tableBinding: Binding<TableEditRequest?> {
+        Binding(
+            get: { app.editor.tableEditing },
+            set: { app.editor.tableEditing = $0 }
+        )
     }
 
     private var contentBinding: Binding<String> {

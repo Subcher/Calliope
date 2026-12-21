@@ -100,6 +100,19 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   Le Markdown n'a pas de couleurs : elles sont enregistrées en HTML,
   `<span style="color:#D44C47">texte</span>`. Calliope cache ces balises et le curseur les saute ; une autre app Markdown les affichera en couleur si elle
   lit le HTML, sinon telles quelles.
+- **Menu « / »** : tapez `/` en début de ligne (puis quelques lettres pour filtrer : `/tab`,
+  `/titre`…). Flèches ↑↓ et Retour (ou Tab) pour choisir, Échap pour fermer.
+  - Titres 1 à 3, liste à puces, liste numérotée, **liste de tâches** (cliquez la case pour cocher).
+  - **Encadrés** 💡 Note, 📌 Consigne, ⚠️ Attention, 🎨 Matériel, enregistrés en `> [!note]`,
+    `> [!important]`, `> [!warning]`, `> [!tip]` (format d'Obsidian et de GitHub).
+  - Citation, **séparateur** (enregistré `***`).
+  - **Tableau** : affiché en grille. Un clic le sélectionne ; double-clic (ou Retour) ouvre sa
+    fenêtre pour modifier les cases et ajouter ou supprimer lignes et colonnes.
+  - **Image** : choisie dans le Finder, collée (⌘V) ou glissée dans l'éditeur. Calliope en garde une
+    copie dans `~/Library/Application Support/Calliope/Images` et l'affiche sur la largeur de la page.
+    ⌫ juste après une image (ou un tableau) la sélectionne ; un second ⌫ la supprime.
+- Retour dans une liste continue la liste (puce, numéro suivant, nouvelle tâche, ligne d'encadré) ;
+  Retour sur un élément vide termine la liste.
 - **Assistant** (panneau de droite, bouton ✨) : chaque action porte sur la sélection, ou sur
   toute la séance s'il n'y en a pas. La réponse arrive au fil de l'eau ; avec gemma4, le modèle
   réfléchit d'abord (1 à 2 minutes, affiché). Ensuite : « Insérer dans le document » (après la

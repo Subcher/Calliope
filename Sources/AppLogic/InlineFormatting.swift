@@ -29,7 +29,7 @@ public enum InlineStyle: CaseIterable, Sendable {
 
 /// Types de bloc (menu « Texte ▾ » de la barre de mise en forme).
 public enum BlockKind: CaseIterable, Sendable, Equatable {
-    case text, heading1, heading2, heading3, bullet, numbered, quote
+    case text, heading1, heading2, heading3, bullet, numbered, todo, quote, callout
 
     public var title: String {
         switch self {
@@ -39,7 +39,9 @@ public enum BlockKind: CaseIterable, Sendable, Equatable {
         case .heading3: "Titre 3"
         case .bullet: "Liste à puces"
         case .numbered: "Liste numérotée"
+        case .todo: "Liste de tâches"
         case .quote: "Citation"
+        case .callout: "Encadré"
         }
     }
 
@@ -51,7 +53,9 @@ public enum BlockKind: CaseIterable, Sendable, Equatable {
         case .heading3: "### "
         case .bullet: "- "
         case .numbered: "\(number). "
+        case .todo: "- [ ] "
         case .quote: "> "
+        case .callout: CalloutKind.note.marker
         }
     }
 }
@@ -184,7 +188,7 @@ public enum InlineFormatting {
     }
 
     nonisolated(unsafe) private static let prefixPattern = try! NSRegularExpression(
-        pattern: #"^([ \t]*)(?:(#{1,6})[ \t]+|(>)[ \t]?|([-*+])[ \t]+|(\d+)[.)][ \t]+)"#
+        pattern: #"^([ \t]*)(?:(#{1,6})[ \t]+|(>[ \t]?\[![A-Za-zÀ-ÿ]+\][ \t]?)|(>)[ \t]?|([-*+])[ \t]+\[[ xX]\](?:[ \t]+|$)|([-*+])[ \t]+|(\d+)[.)][ \t]+)"#
     )
 
     /// Début de bloc d'une ligne : retrait, fin du préfixe (`## `, `- `…) et type.
@@ -204,8 +208,12 @@ public enum InlineFormatting {
             default: kind = .heading3
             }
         } else if match.range(at: 3).location != NSNotFound {
-            kind = .quote
+            kind = .callout
         } else if match.range(at: 4).location != NSNotFound {
+            kind = .quote
+        } else if match.range(at: 5).location != NSNotFound {
+            kind = .todo
+        } else if match.range(at: 6).location != NSNotFound {
             // « *** » ou « - - - » sont des séparateurs, pas des puces.
             let rest = ns.substring(with: line).trimmingCharacters(in: .whitespaces)
             if Set(rest.replacingOccurrences(of: " ", with: "")).count == 1, rest.count >= 3 {

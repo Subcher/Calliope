@@ -2,6 +2,7 @@
 import AppKit
 import SwiftUI
 import Observation
+import UniformTypeIdentifiers
 import AppLogic
 import STTService
 
@@ -22,6 +23,10 @@ final class EditorProxy {
     var revision = 0
     /// Modification faite par Calliope : pas de protection des balises cachées.
     @ObservationIgnored private(set) var isProgrammaticEdit = false
+    /// Menu « / » ouvert (tapé en début de ligne).
+    var slashMenu: SlashMenuState?
+    /// Tableau en cours de modification dans sa fenêtre.
+    var tableEditing: TableEditRequest?
 
     var hasSelection: Bool { selectionLength > 0 }
     var isAttached: Bool { textView != nil }
@@ -118,6 +123,139 @@ final class EditorProxy {
         textView.window?.makeFirstResponder(textView)
     }
 
+    func select(_ range: NSRange) {
+        guard let textView, NSMaxRange(range) <= (textView.string as NSString).length else { return }
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
+        textView.needsDisplay = true
+    }
+
+    // MARK: Menu « / »
+
+    func moveSlashSelection(by delta: Int) {
+        guard var menu = slashMenu, !menu.commands.isEmpty else { return }
+        menu.selected = (menu.selected + delta + menu.commands.count) % menu.commands.count
+        slashMenu = menu
+    }
+
+    func runSelectedSlashCommand() {
+        guard let menu = slashMenu, menu.commands.indices.contains(menu.selected) else { return }
+        run(menu.commands[menu.selected])
+    }
+
+    /// Remplace « /… » par le bloc choisi.
+    func run(_ command: SlashCommand) {
+        guard let textView, let menu = slashMenu else { return }
+        slashMenu = nil
+        let text = textView.string
+        guard let trigger = SlashMenu.trigger(in: text, caret: textView.selectedRange()),
+              trigger.location == menu.trigger.location
+        else { return }
+        apply(SlashMenu.edit(for: command, in: text, trigger: trigger))
+        switch command {
+        case .table: insertTable()
+        case .image: chooseImages()
+        default: break
+        }
+        focus()
+    }
+
+    // MARK: Tableaux
+
+    func insertTable() {
+        guard let textView else { return }
+        let markdown = MarkdownTable.starter.markdown
+        let edit = SlashMenu.insertBlock(markdown, in: textView.string, at: NSMaxRange(textView.selectedRange()))
+        apply(edit)
+        let start = edit.range.location + (edit.replacement.hasPrefix("\n") ? 1 : 0)
+        editTable(NSRange(location: start, length: (markdown as NSString).length))
+    }
+
+    /// Ouvre la fenêtre du tableau.
+    func editTable(_ range: NSRange) {
+        guard let textView else { return }
+        let ns = textView.string as NSString
+        guard NSMaxRange(range) <= ns.length else { return }
+        let markdown = ns.substring(with: range)
+        tableEditing = TableEditRequest(range: range, markdown: markdown, table: MarkdownTable(markdown: markdown) ?? .starter)
+    }
+
+    func saveTable(_ request: TableEditRequest, as table: MarkdownTable) {
+        tableEditing = nil
+        guard let range = locate(request) else { return }
+        let markdown = table.markdown
+        apply(TextEdit(range: range, replacement: markdown, selection: NSRange(location: range.location, length: (markdown as NSString).length)))
+        focus()
+    }
+
+    func deleteTable(_ request: TableEditRequest) {
+        tableEditing = nil
+        guard let textView, let range = locate(request) else { return }
+        let ns = textView.string as NSString
+        let whole = NSMaxRange(range) < ns.length ? NSRange(location: range.location, length: range.length + 1) : range
+        apply(TextEdit(range: whole, replacement: "", selection: NSRange(location: range.location, length: 0)))
+        focus()
+    }
+
+    /// Le tableau dans le texte actuel (il a pu bouger si le texte a changé entre-temps).
+    private func locate(_ request: TableEditRequest) -> NSRange? {
+        guard let textView else { return nil }
+        let ns = textView.string as NSString
+        if NSMaxRange(request.range) <= ns.length, ns.substring(with: request.range) == request.markdown { return request.range }
+        let found = ns.range(of: request.markdown)
+        return found.location == NSNotFound ? nil : found
+    }
+
+    // MARK: Images
+
+    func chooseImages() {
+        guard let window = textView?.window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Insérer"
+        panel.message = "Calliope garde une copie des images choisies."
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK else { return }
+            MainActor.assumeIsolated {
+                let urls = panel.urls
+                self?.importImages(urls)
+            }
+        }
+    }
+
+    /// Copie les images dans le dossier de Calliope et les insère après la ligne du curseur.
+    @discardableResult
+    func importImages(_ urls: [URL]) -> Bool {
+        let lines = urls.compactMap { url -> String? in
+            guard let path = try? ImageStore.importFile(url) else { return nil }
+            return "![\(ImageStore.altText(for: url))](\(path))"
+        }
+        return insertImageLines(lines)
+    }
+
+    @discardableResult
+    func importImageData(_ data: Data, fileExtension: String) -> Bool {
+        guard let path = try? ImageStore.importData(data, fileExtension: fileExtension) else { return false }
+        return insertImageLines(["![Image](\(path))"])
+    }
+
+    private func insertImageLines(_ lines: [String]) -> Bool {
+        guard let textView, !lines.isEmpty else { return false }
+        apply(SlashMenu.insertBlock(lines.joined(separator: "\n"), in: textView.string, at: NSMaxRange(textView.selectedRange())))
+        focus()
+        return true
+    }
+
+    // MARK: Tâches
+
+    func toggleTask(at location: Int) {
+        guard let textView, let edit = TaskList.toggle(in: textView.string, at: location) else { return }
+        let selection = textView.selectedRange()
+        replace(edit.range, with: edit.replacement)
+        textView.setSelectedRange(selection)
+    }
+
     private func character(before location: Int) -> Character? {
         guard location > 0 else { return nil }
         return character(at: location - 1)
@@ -131,11 +269,30 @@ final class EditorProxy {
     }
 }
 
+/// Menu « / » affiché sous la ligne du curseur.
+struct SlashMenuState: Equatable {
+    /// Le « / » et ce qui a été tapé après.
+    var trigger: NSRange
+    var commands: [SlashCommand]
+    var selected = 0
+    /// Ligne du « / » dans l'éditeur (origine en haut à gauche).
+    var anchor: CGRect
+}
+
+/// Tableau ouvert dans sa fenêtre.
+struct TableEditRequest: Identifiable {
+    let id = UUID()
+    /// Place et texte du tableau au moment de l'ouverture.
+    let range: NSRange
+    let markdown: String
+    let table: MarkdownTable
+}
+
 /// Éditeur Markdown fondé sur `NSTextView` (curseur, sélection, annulation, correcteur).
 ///
-/// Les caractères de balisage (`##`, `**`, `[…](…)`…) sont cachés, sauf sur la ligne où se trouve
-/// le curseur : on voit la mise en forme, et on peut retoucher le Markdown là où l'on écrit.
-/// Le texte enregistré reste du Markdown.
+/// Les caractères de balisage (`##`, `**`, `[…](…)`…) sont cachés : on voit la mise en forme.
+/// Tableaux, images, séparateurs, encadrés et cases à cocher sont dessinés par
+/// `CalliopeLayoutManager`. Le texte enregistré reste du Markdown.
 struct MarkdownEditor: NSViewRepresentable {
     @Binding var text: String
     let proxy: EditorProxy
@@ -143,12 +300,32 @@ struct MarkdownEditor: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
-        guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
-        // Cacher des caractères demande TextKit 1 (génération des glyphes) : lire `layoutManager`
-        // fait passer la vue en TextKit 1, avant toute autre réglage.
-        textView.layoutManager?.delegate = context.coordinator
+        // TextKit 1 (cacher des caractères, dessiner les blocs) : pile texte construite à la main.
+        let storage = NSTextStorage()
+        let layoutManager = CalliopeLayoutManager()
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layoutManager.addTextContainer(container)
+        let textView = CalliopeTextView(frame: .zero, textContainer: container)
+        textView.minSize = .zero
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.borderType = .noBorder
+        scrollView.documentView = textView
+
+        layoutManager.delegate = context.coordinator
         textView.delegate = context.coordinator
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        textView.onToggleTask = { [weak proxy] location in proxy?.toggleTask(at: location) }
+        textView.onOpenTable = { [weak proxy] range in proxy?.editTable(range) }
+        textView.onImportImages = { [weak proxy] urls in proxy?.importImages(urls) ?? false }
+        textView.onImportImageData = { [weak proxy] data, ext in proxy?.importImageData(data, fileExtension: ext) ?? false }
         textView.isRichText = false
         textView.importsGraphics = false
         textView.allowsUndo = true
@@ -164,6 +341,7 @@ struct MarkdownEditor: NSViewRepresentable {
         proxy.attach(textView)
         proxy.selectionFrame = nil
         context.coordinator.observeScrolling(of: scrollView, textView: textView)
+        context.coordinator.observeResizing(of: textView)
         DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
         return scrollView
     }
@@ -182,6 +360,11 @@ struct MarkdownEditor: NSViewRepresentable {
         var parent: MarkdownEditor
         private weak var textView: NSTextView?
         private var toolbarUpdate: Task<Void, Never>?
+        /// « / » refermé avec Échap : le menu ne se rouvre pas pour lui.
+        private var dismissedSlash: Int?
+        /// Un tableau ou une image était sélectionné (pour effacer son contour).
+        private var atomicWasSelected = false
+        private var lastWidth: CGFloat = 0
 
         init(parent: MarkdownEditor) {
             self.parent = parent
@@ -198,6 +381,130 @@ struct MarkdownEditor: NSViewRepresentable {
             restyle(textView)
             parent.text = textView.string
             parent.proxy.revision += 1
+            updateSlashMenu(textView)
+        }
+
+        // MARK: Touches
+
+        /// Menu « / » au clavier, Retour sur un bloc, listes qui continuent.
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            let proxy = parent.proxy
+            if let menu = proxy.slashMenu {
+                switch selector {
+                case #selector(NSResponder.moveUp(_:)):
+                    proxy.moveSlashSelection(by: -1)
+                    return true
+                case #selector(NSResponder.moveDown(_:)):
+                    proxy.moveSlashSelection(by: 1)
+                    return true
+                case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
+                    proxy.runSelectedSlashCommand()
+                    return true
+                case #selector(NSResponder.cancelOperation(_:)), #selector(NSResponder.complete(_:)):
+                    dismissedSlash = menu.trigger.location
+                    proxy.slashMenu = nil
+                    return true
+                default:
+                    break
+                }
+            }
+            guard selector == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else { return false }
+            let text = textView.string
+            let selection = textView.selectedRange()
+
+            // Tableau sélectionné : Retour l'ouvre. Image ou séparateur : on passe à la ligne suivante.
+            if let block = selectedAtomicBlock(in: textView) {
+                if isTable(block, in: textView) {
+                    proxy.editTable(block)
+                } else if NSMaxRange(block) < (text as NSString).length {
+                    textView.setSelectedRange(NSRange(location: NSMaxRange(block) + 1, length: 0))
+                } else {
+                    proxy.replace(NSRange(location: NSMaxRange(block), length: 0), with: "\n")
+                }
+                return true
+            }
+            if let edit = BlockContinuation.onReturn(in: text, selection: selection) {
+                proxy.apply(edit)
+                return true
+            }
+            return false
+        }
+
+        @MainActor private func selectedAtomicBlock(in textView: NSTextView) -> NSRange? {
+            let selection = textView.selectedRange()
+            guard selection.length > 0, let storage = textView.textStorage, selection.location < storage.length,
+                  let value = storage.attribute(.calliopeAtomic, at: selection.location, effectiveRange: nil) as? NSValue,
+                  value.rangeValue == selection
+            else { return nil }
+            return selection
+        }
+
+        @MainActor private func isTable(_ block: NSRange, in textView: NSTextView) -> Bool {
+            guard let decoration = textView.textStorage?.attribute(.calliopeDecoration, at: block.location, effectiveRange: nil) as? BlockDecoration,
+                  case .table = decoration.kind
+            else { return false }
+            return true
+        }
+
+        // MARK: Menu « / »
+
+        @MainActor private func updateSlashMenu(_ textView: NSTextView) {
+            let proxy = parent.proxy
+            let text = textView.string
+            var state: SlashMenuState?
+            if !textView.hasMarkedText(), let trigger = SlashMenu.trigger(in: text, caret: textView.selectedRange()) {
+                if trigger.location != dismissedSlash {
+                    let commands = SlashCommand.matching(SlashMenu.query(in: text, trigger: trigger))
+                    if !commands.isEmpty, let anchor = anchorRect(for: trigger, in: textView) {
+                        var selected = 0
+                        if let current = proxy.slashMenu, current.trigger.location == trigger.location, current.commands == commands {
+                            selected = current.selected
+                        }
+                        state = SlashMenuState(trigger: trigger, commands: commands, selected: selected, anchor: anchor)
+                    }
+                }
+            } else {
+                dismissedSlash = nil
+            }
+            DispatchQueue.main.async {
+                if proxy.slashMenu != state { proxy.slashMenu = state }
+            }
+        }
+
+        /// La ligne du « / », en coordonnées de l'éditeur (origine en haut à gauche).
+        @MainActor private func anchorRect(for range: NSRange, in textView: NSTextView) -> CGRect? {
+            guard let layoutManager = textView.layoutManager,
+                  let container = textView.textContainer,
+                  let scrollView = textView.enclosingScrollView
+            else { return nil }
+            let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let origin = textView.textContainerOrigin
+            let rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: origin.x, dy: origin.y)
+            let local = textView.convert(rect, to: scrollView)
+            let top = scrollView.isFlipped ? local.minY : scrollView.bounds.height - local.maxY
+            return CGRect(x: local.minX, y: top, width: max(local.width, 1), height: local.height)
+        }
+
+        // MARK: Largeur
+
+        func observeResizing(of textView: NSTextView) {
+            textView.postsFrameChangedNotifications = true
+            lastWidth = textView.frame.width
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(textViewResized(_:)),
+                name: NSView.frameDidChangeNotification, object: textView
+            )
+        }
+
+        /// Tableaux et images suivent la largeur de l'éditeur.
+        @MainActor @objc private func textViewResized(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView, abs(textView.frame.width - lastWidth) > 1 else { return }
+            lastWidth = textView.frame.width
+            guard textView.textStorage?.length ?? 0 > 0 else { return }
+            DispatchQueue.main.async { [weak self, weak textView] in
+                guard let self, let textView else { return }
+                self.restyle(textView)
+            }
         }
 
         // MARK: Marqueurs cachés
@@ -205,7 +512,14 @@ struct MarkdownEditor: NSViewRepresentable {
         /// Le curseur franchit les marqueurs cachés d'un seul coup.
         func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange old: NSRange, toCharacterRange new: NSRange) -> NSRange {
             let text = textView.string
-            guard new.length == 0, !textView.hasMarkedText() else { return new }
+            guard !textView.hasMarkedText() else { return new }
+            // Tableaux, images, séparateurs : sélectionnés d'un bloc, jamais traversés par le curseur.
+            let blocks = AtomicBlocks.ranges(in: text)
+            if !blocks.isEmpty {
+                let adjusted = AtomicBlocks.adjustSelection(from: old, to: new, blocks: blocks, length: (text as NSString).length)
+                if adjusted != new { return adjusted }
+            }
+            guard new.length == 0 else { return new }
             let tags = HiddenMarkup.tags(in: text)
             guard !tags.isEmpty else { return new }
             let ns = text as NSString
@@ -225,8 +539,26 @@ struct MarkdownEditor: NSViewRepresentable {
                   !parent.proxy.isProgrammaticEdit,
                   !textView.hasMarkedText(),
                   textView.undoManager?.isUndoing != true,
-                  textView.undoManager?.isRedoing != true,
-                  let plan = HiddenMarkup.plan(
+                  textView.undoManager?.isRedoing != true
+            else { return true }
+            let proxy = parent.proxy
+            let blocks = AtomicBlocks.ranges(in: text)
+            if !blocks.isEmpty {
+                switch AtomicBlocks.action(replacing: range, with: replacement, in: text, blocks: blocks) {
+                case .proceed:
+                    break
+                case .ignore:
+                    NSSound.beep()
+                    return false
+                case let .select(block):
+                    DispatchQueue.main.async { proxy.select(block) }
+                    return false
+                case let .replace(target, with: newText):
+                    DispatchQueue.main.async { proxy.replace(target, with: newText) }
+                    return false
+                }
+            }
+            guard let plan = HiddenMarkup.plan(
                       replacing: range,
                       with: replacement,
                       caret: textView.selectedRange(),
@@ -234,7 +566,6 @@ struct MarkdownEditor: NSViewRepresentable {
                       length: (text as NSString).length
                   )
             else { return true }
-            let proxy = parent.proxy
             DispatchQueue.main.async { proxy.perform(plan, inserting: replacement) }
             return false
         }
@@ -262,7 +593,7 @@ struct MarkdownEditor: NSViewRepresentable {
         /// Place la barre peu après la fin de la sélection (pas pendant qu'on glisse la souris).
         @MainActor private func scheduleToolbarUpdate(_ textView: NSTextView) {
             toolbarUpdate?.cancel()
-            guard textView.selectedRange().length > 0 else {
+            guard textView.selectedRange().length > 0, selectedAtomicBlock(in: textView) == nil else {
                 if parent.proxy.selectionFrame != nil { parent.proxy.selectionFrame = nil }
                 return
             }
@@ -301,6 +632,11 @@ struct MarkdownEditor: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             scheduleToolbarUpdate(textView)
+            updateSlashMenu(textView)
+            // Contour d'un tableau ou d'une image sélectionné.
+            let atomicSelected = selectedAtomicBlock(in: textView) != nil
+            if atomicSelected || atomicWasSelected { textView.needsDisplay = true }
+            atomicWasSelected = atomicSelected
             let length = textView.selectedRange().length
             let proxy = parent.proxy
             // Différé : la sélection change aussi pendant les mises à jour de SwiftUI.
@@ -397,9 +733,17 @@ enum MarkdownHighlighter {
                 storage.addAttribute(.font, value: font, range: line)
                 storage.addAttribute(.paragraphStyle, value: paragraphStyle(spacingBefore: level <= 2 ? 10 : 6), range: line)
             case .quote:
+                storage.addAttribute(.calliopeDecoration, value: BlockDecoration(.quote), range: NSUnionRange(span.markers[0], span.content))
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.content)
                 storage.addAttribute(.paragraphStyle, value: paragraphStyle(indent: 16), range: NSUnionRange(span.markers[0], span.content))
                 addTrait(.italic, to: span.content, in: storage)
+            case let .todo(checked):
+                if checked {
+                    storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.content)
+                    storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.content)
+                }
+            case .callout:
+                break // fond et marges : voir `styleBlocks`
             case .bullet:
                 storage.addAttribute(.markdownBullet, value: true, range: span.content)
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.content)
@@ -430,6 +774,19 @@ enum MarkdownHighlighter {
         for marker in MarkdownStyle.hiddenMarkers(spans) {
             storage.addAttribute(.markdownHidden, value: true, range: marker)
         }
+        // Tâches : « [ ] » reste à sa place (invisible), la case est dessinée par-dessus.
+        let ns = text as NSString
+        for span in spans {
+            guard case let .todo(checked) = span.kind, let marker = span.markers.first else { continue }
+            let open = (ns.substring(with: marker) as NSString).range(of: "[")
+            guard open.location != NSNotFound else { continue }
+            let box = NSRange(location: marker.location + open.location, length: 3)
+            let visible = NSRange(location: box.location, length: min(4, NSMaxRange(marker) - box.location))
+            storage.removeAttribute(.markdownHidden, range: visible)
+            storage.addAttribute(.foregroundColor, value: NSColor.clear, range: visible)
+            storage.addAttribute(.calliopeDecoration, value: BlockDecoration(.checkbox(checked: checked)), range: box)
+        }
+        styleBlocks(MarkdownStyle.blocks(in: text), in: textView, storage: storage)
         storage.endEditing()
 
         // Les glyphes dépendent de nos attributs : on les fait régénérer.
@@ -438,6 +795,79 @@ enum MarkdownHighlighter {
             layoutManager.invalidateLayout(forCharacterRange: whole, actualCharacterRange: nil)
         }
         textView.typingAttributes = baseAttributes
+    }
+
+    /// Encadrés (fond coloré), tableaux, images et séparateurs (dessinés à la place du texte).
+    private static func styleBlocks(_ blocks: [MarkdownBlock], in textView: NSTextView, storage: NSTextStorage) {
+        let ns = storage.string as NSString
+        let padding = textView.textContainer?.lineFragmentPadding ?? 5
+        let containerWidth = textView.textContainer?.size.width ?? 0
+        let maxWidth = max(200, (containerWidth > 0 ? containerWidth : 640) - 2 * padding - 4)
+        let margin = BlockDecoration.blockMargin
+
+        for block in blocks {
+            let lines = ns.lines(in: block.range)
+            switch block.kind {
+            case let .callout(kind):
+                for (index, line) in lines.enumerated() {
+                    let paragraph = NSMutableParagraphStyle()
+                    paragraph.lineSpacing = 3
+                    paragraph.firstLineHeadIndent = 38
+                    paragraph.headIndent = 38
+                    paragraph.tailIndent = -12
+                    paragraph.paragraphSpacingBefore = index == 0 ? 10 : 0
+                    paragraph.paragraphSpacing = index == lines.count - 1 ? 12 : 2
+                    storage.addAttribute(.paragraphStyle, value: paragraph, range: line)
+                }
+                storage.addAttribute(.calliopeDecoration, value: BlockDecoration(.callout(kind)), range: block.range)
+
+            case .table, .image, .divider:
+                // Le Markdown reste dans le texte mais n'est pas affiché : on dessine le bloc.
+                for line in lines where line.length > 0 {
+                    storage.addAttribute(.markdownHidden, value: true, range: line)
+                }
+                storage.removeAttribute(.markdownBullet, range: block.range)
+                storage.addAttribute(.calliopeAtomic, value: NSValue(range: block.range), range: block.range)
+
+                let decoration: BlockDecoration
+                var height: CGFloat?
+                switch block.kind {
+                case .table:
+                    let table = MarkdownTable(markdown: ns.substring(with: block.range)) ?? .starter
+                    let layout = TableLayout(table: table, maxWidth: maxWidth)
+                    decoration = BlockDecoration(.table(layout), blockRange: block.range)
+                    height = layout.height
+                case let .image(_, path):
+                    let image = ImageStore.image(for: path)
+                    let size = ImageStore.displaySize(of: image, maxWidth: maxWidth)
+                    decoration = BlockDecoration(.image(image, path: path, size: size), blockRange: block.range)
+                    height = size.height
+                default:
+                    decoration = BlockDecoration(.divider, blockRange: block.range)
+                }
+                storage.addAttribute(.calliopeDecoration, value: decoration, range: block.range)
+
+                guard let first = lines.first else { continue }
+                let paragraph = NSMutableParagraphStyle()
+                if let height {
+                    paragraph.minimumLineHeight = height + 2 * margin
+                    paragraph.maximumLineHeight = height + 2 * margin
+                } else {
+                    paragraph.minimumLineHeight = 24
+                    paragraph.maximumLineHeight = 24
+                }
+                storage.addAttribute(.paragraphStyle, value: paragraph, range: first)
+                // Les autres lignes du tableau : presque sans hauteur.
+                for line in lines.dropFirst() {
+                    let collapsed = NSMutableParagraphStyle()
+                    collapsed.minimumLineHeight = 0.1
+                    collapsed.maximumLineHeight = 0.1
+                    let whole = NSRange(location: line.location, length: min(line.length + 1, NSMaxRange(block.range) - line.location))
+                    storage.addAttribute(.paragraphStyle, value: collapsed, range: whole)
+                    storage.addAttribute(.font, value: NSFont.systemFont(ofSize: 0.1), range: whole)
+                }
+            }
+        }
     }
 
     /// Ajoute gras ou italique sans perdre la taille (gras dans un titre, par exemple).

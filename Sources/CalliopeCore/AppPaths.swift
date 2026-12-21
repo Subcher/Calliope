@@ -18,6 +18,8 @@ public struct AppPaths: Sendable {
     public var settingsFile: URL { root.appendingPathComponent("settings.json") }
     public var defaultTemplatesDirectory: URL { root.appendingPathComponent("Templates", isDirectory: true) }
     public var whisperModelsDirectory: URL { root.appendingPathComponent("WhisperModels", isDirectory: true) }
+    /// Images ajoutées aux séances (référencées en `Images/…` dans le Markdown).
+    public var imagesDirectory: URL { root.appendingPathComponent("Images", isDirectory: true) }
 
     public func ensureExists() throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

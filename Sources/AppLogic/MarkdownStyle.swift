@@ -10,6 +10,10 @@ public struct MarkdownSpan: Equatable, Sendable {
         case quote
         /// Puce de liste : `range` est le seul caractère `-`, `*` ou `+`, affiché comme « • ».
         case bullet
+        /// Tâche `- [ ] …` ou `- [x] …` : le marqueur est `- [ ] `, dessiné en case à cocher.
+        case todo(checked: Bool)
+        /// Ligne d'un encadré (`> [!note] …` puis `> …`).
+        case callout(CalloutKind)
         case rule
         case bold
         case italic
@@ -37,9 +41,18 @@ public enum MarkdownStyle {
     /// Toutes les mises en forme reconnues, ligne par ligne (aucune ne traverse une fin de ligne).
     public static func spans(in text: String) -> [MarkdownSpan] {
         let ns = text as NSString
+        let blocks = blocks(in: text)
         var spans: [MarkdownSpan] = []
-        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length), options: [.byLines, .substringNotRequired]) { _, line, _, _ in
-            spans += lineSpans(ns, line: line)
+        for line in ns.allLines() where line.length > 0 {
+            let block = blocks.first { line.location >= $0.range.location && NSMaxRange(line) <= NSMaxRange($0.range) }
+            switch block?.kind {
+            case .table, .image:
+                continue // dessinés à part
+            case let .callout(kind):
+                spans += calloutLineSpans(ns, line: line, kind: kind)
+            default:
+                spans += lineSpans(ns, line: line)
+            }
         }
         return spans
     }
@@ -50,6 +63,14 @@ public enum MarkdownStyle {
     }
 
     // MARK: Analyse d'une ligne
+
+    private static func calloutLineSpans(_ ns: NSString, line: NSRange, kind: CalloutKind) -> [MarkdownSpan] {
+        let match = BlockPattern.calloutHeader.firstMatch(in: ns as String, range: line)
+            ?? BlockPattern.quoteLine.firstMatch(in: ns as String, range: line)
+        guard let marker = match?.range else { return inlineSpans(ns, inline: line) }
+        let content = NSRange(location: NSMaxRange(marker), length: NSMaxRange(line) - NSMaxRange(marker))
+        return [MarkdownSpan(kind: .callout(kind), content: content, markers: [marker])] + inlineSpans(ns, inline: content)
+    }
 
     private static func lineSpans(_ ns: NSString, line: NSRange) -> [MarkdownSpan] {
         var spans: [MarkdownSpan] = []
@@ -68,10 +89,22 @@ public enum MarkdownStyle {
             let content = NSRange(location: NSMaxRange(marker), length: NSMaxRange(line) - NSMaxRange(marker))
             spans.append(MarkdownSpan(kind: .quote, content: content, markers: [marker]))
             inline = content
+        } else if let match = TaskList.pattern.firstMatch(in: ns as String, range: line) {
+            let marker = NSRange(location: match.range(at: 2).location, length: NSMaxRange(match.range) - match.range(at: 2).location)
+            let content = NSRange(location: NSMaxRange(marker), length: NSMaxRange(line) - NSMaxRange(marker))
+            let checked = ns.substring(with: match.range(at: 3)) != " "
+            spans.append(MarkdownSpan(kind: .todo(checked: checked), content: content, markers: [marker]))
+            inline = content
         } else if let match = first(Pattern.bullet, in: ns, range: line) {
             spans.append(MarkdownSpan(kind: .bullet, content: match.range(at: 1)))
             inline = NSRange(location: NSMaxRange(match.range), length: NSMaxRange(line) - NSMaxRange(match.range))
         }
+        return spans + inlineSpans(ns, inline: inline)
+    }
+
+    /// Gras, italique, barré, code, couleurs et liens d'une partie de ligne.
+    private static func inlineSpans(_ ns: NSString, inline: NSRange) -> [MarkdownSpan] {
+        var spans: [MarkdownSpan] = []
 
         // Le code passe en premier : rien n'est interprété à l'intérieur.
         var taken: [NSRange] = []

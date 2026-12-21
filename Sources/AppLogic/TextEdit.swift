@@ -81,7 +81,7 @@ struct ChangeList {
 
 extension NSString {
     /// Les lignes (sans leur fin de ligne) qui recoupent `range`. Une ligne vide finale compte.
-    func lines(in range: NSRange) -> [NSRange] {
+    public func lines(in range: NSRange) -> [NSRange] {
         // Boucle explicite : sous Linux, enumerateSubstrings ignore les bornes demandées.
         let block = paragraphRange(for: range)
         var lines: [NSRange] = []
