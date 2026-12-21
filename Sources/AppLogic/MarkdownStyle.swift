@@ -14,6 +14,9 @@ public struct MarkdownSpan: Equatable, Sendable {
         case rule
         case bold
         case italic
+        case strikethrough
+        /// Texte coloré : les balises `<span style="…">` et `</span>` sont toujours cachées.
+        case color(ColorStyle)
         case code
         case link
     }
@@ -23,11 +26,14 @@ public struct MarkdownSpan: Equatable, Sendable {
     public var content: NSRange
     /// Les caractères de balisage, cachés hors de la ligne en cours.
     public var markers: [NSRange]
+    /// Marqueurs cachés même sur la ligne du curseur (balises de couleur).
+    public var alwaysHidden: Bool
 
-    public init(kind: Kind, content: NSRange, markers: [NSRange] = []) {
+    public init(kind: Kind, content: NSRange, markers: [NSRange] = [], alwaysHidden: Bool = false) {
         self.kind = kind
         self.content = content
         self.markers = markers
+        self.alwaysHidden = alwaysHidden
     }
 }
 
@@ -50,10 +56,12 @@ public enum MarkdownStyle {
         return ns.paragraphRange(for: clamped)
     }
 
-    /// Les marqueurs à cacher : ceux qui ne sont pas sur une ligne active.
+    /// Les marqueurs à cacher : ceux qui ne sont pas sur une ligne active, et les balises de couleur.
     public static func hiddenMarkers(_ spans: [MarkdownSpan], activeLines: NSRange) -> [NSRange] {
-        spans.flatMap(\.markers).filter { marker in
-            !(activeLines.length > 0 && NSLocationInRange(marker.location, activeLines))
+        spans.flatMap { span in
+            span.markers.filter { marker in
+                span.alwaysHidden || !(activeLines.length > 0 && NSLocationInRange(marker.location, activeLines))
+            }
         }
     }
 
@@ -94,6 +102,17 @@ public enum MarkdownStyle {
             }
         }
         add(.code, Pattern.code, open: 1, close: 1)
+
+        // Couleurs (après le code : une balise dans du code reste du texte).
+        ColorMarkup.spanPattern.enumerateMatches(in: ns as String, range: inline) { match, _, _ in
+            guard let match, !taken.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) else { return }
+            let content = match.range(at: 2)
+            let opening = NSRange(location: match.range.location, length: content.location - match.range.location)
+            let closing = NSRange(location: NSMaxRange(content), length: NSMaxRange(match.range) - NSMaxRange(content))
+            let style = ColorStyle(css: ns.substring(with: match.range(at: 1)))
+            spans.append(MarkdownSpan(kind: .color(style), content: content, markers: [opening, closing], alwaysHidden: true))
+        }
+        add(.strikethrough, Pattern.strikethrough, open: 2, close: 2)
         add(.bold, Pattern.boldStars, open: 2, close: 2)
         add(.bold, Pattern.boldUnderscores, open: 2, close: 2)
         add(.italic, Pattern.italicStar, open: 1, close: 1)
@@ -123,6 +142,7 @@ public enum MarkdownStyle {
         nonisolated(unsafe) static let boldUnderscores = regex(#"(?<!\w)__(?=\S)[^\n]+?(?<=\S)__(?!\w)"#)
         nonisolated(unsafe) static let italicStar = regex(#"(?<![*\w])\*(?=[^\s*])[^*\n]*?(?<=[^\s*])\*(?![*\w])"#)
         nonisolated(unsafe) static let italicUnderscore = regex(#"(?<![_\w])_(?=[^\s_])[^_\n]*?(?<=[^\s_])_(?![_\w])"#)
+        nonisolated(unsafe) static let strikethrough = regex(#"~~(?=\S)[^\n]+?(?<=\S)~~"#)
         nonisolated(unsafe) static let link = regex(#"\[([^\]\n]+)\]\([^)\s]+\)"#)
 
         private static func regex(_ pattern: String) -> NSRegularExpression {

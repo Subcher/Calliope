@@ -15,6 +15,13 @@ final class EditorProxy {
     @ObservationIgnored private(set) weak var textView: NSTextView?
     /// Longueur de la sélection (mise à jour à chaque déplacement du curseur).
     var selectionLength = 0
+    /// Cadre de la sélection dans l'éditeur (origine en haut à gauche), pour placer la barre de
+    /// mise en forme ; `nil` sans sélection ou si elle n'est pas visible.
+    var selectionFrame: CGRect?
+    /// Augmente à chaque modification du texte (pour rafraîchir l'état de la barre).
+    var revision = 0
+    /// Modification faite par Calliope : pas de protection des balises cachées.
+    @ObservationIgnored private(set) var isProgrammaticEdit = false
 
     var hasSelection: Bool { selectionLength > 0 }
     var isAttached: Bool { textView != nil }
@@ -49,6 +56,8 @@ final class EditorProxy {
 
     @discardableResult
     func replace(_ range: NSRange, with text: String) -> Bool {
+        isProgrammaticEdit = true
+        defer { isProgrammaticEdit = false }
         guard let textView, let storage = textView.textStorage,
               NSMaxRange(range) <= storage.length,
               textView.shouldChangeText(in: range, replacementString: text)
@@ -59,6 +68,49 @@ final class EditorProxy {
         textView.setSelectedRange(caret)
         textView.scrollRangeToVisible(caret)
         return true
+    }
+
+    // MARK: Mise en forme (barre flottante et menu Format)
+
+    func apply(_ edit: TextEdit?) {
+        guard let edit, let textView, replace(edit.range, with: edit.replacement) else { return }
+        textView.setSelectedRange(edit.selection)
+    }
+
+    func toggle(_ style: InlineStyle) {
+        guard let textView else { return }
+        apply(InlineFormatting.toggle(style, in: textView.string, selection: textView.selectedRange()))
+    }
+
+    func setBlock(_ kind: BlockKind) {
+        guard let textView else { return }
+        apply(InlineFormatting.setBlock(kind, in: textView.string, selection: textView.selectedRange()))
+    }
+
+    func setColor(_ change: ColorChange) {
+        guard let textView else { return }
+        apply(ColorMarkup.apply(change, to: textView.string, selection: textView.selectedRange()))
+    }
+
+    func isApplied(_ style: InlineStyle) -> Bool {
+        guard let textView else { return false }
+        return InlineFormatting.isApplied(style, in: textView.string, selection: textView.selectedRange())
+    }
+
+    var blockKind: BlockKind {
+        guard let textView else { return .text }
+        return InlineFormatting.blockKind(in: textView.string, at: textView.selectedRange().location)
+    }
+
+    /// Modification de l'utilisateur réécrite pour ne pas abîmer une balise de couleur cachée.
+    func perform(_ plan: HiddenMarkup.Plan, inserting text: String) {
+        guard let textView else { return }
+        let ns = textView.string as NSString
+        for deletion in plan.deletions.sorted(by: { $0.location > $1.location }) {
+            replace(ns.rangeOfComposedCharacterSequences(for: deletion), with: "")
+        }
+        if !text.isEmpty { replace(NSRange(location: plan.insertAt, length: 0), with: text) }
+        textView.setSelectedRange(NSRange(location: plan.insertAt + (text as NSString).length, length: 0))
     }
 
     func focus() {
@@ -110,6 +162,8 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.string = text
         context.coordinator.restyle(textView)
         proxy.attach(textView)
+        proxy.selectionFrame = nil
+        context.coordinator.observeScrolling(of: scrollView, textView: textView)
         DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
         return scrollView
     }
@@ -128,6 +182,8 @@ struct MarkdownEditor: NSViewRepresentable {
         var parent: MarkdownEditor
         /// Lignes dont les marqueurs sont visibles (celles du curseur).
         private var activeLines = NSRange(location: NSNotFound, length: 0)
+        private weak var textView: NSTextView?
+        private var toolbarUpdate: DispatchWorkItem?
 
         init(parent: MarkdownEditor) {
             self.parent = parent
@@ -144,6 +200,105 @@ struct MarkdownEditor: NSViewRepresentable {
             guard let textView = notification.object as? NSTextView else { return }
             restyle(textView)
             parent.text = textView.string
+            parent.proxy.revision += 1
+        }
+
+        // MARK: Balises de couleur cachées
+
+        /// Le curseur franchit les balises cachées d'un seul coup.
+        func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange old: NSRange, toCharacterRange new: NSRange) -> NSRange {
+            let text = textView.string
+            guard new.length == 0, !textView.hasMarkedText(), text.contains("<span") else { return new }
+            let ns = text as NSString
+            let from = new.location >= NSMaxRange(old) ? NSMaxRange(old) : old.location
+            var location = HiddenMarkup.adjustCaret(from: from, to: new.location, tags: HiddenMarkup.tags(in: text), length: ns.length)
+            if location < ns.length {
+                let composed = ns.rangeOfComposedCharacterSequence(at: location)
+                if composed.location < location { location = NSMaxRange(composed) }
+            }
+            return NSRange(location: location, length: 0)
+        }
+
+        /// Effacer ou taper contre une balise cachée : on agit sur le texte visible, pas sur la balise.
+        func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
+            let text = textView.string
+            guard let replacement = replacementString,
+                  !parent.proxy.isProgrammaticEdit,
+                  !textView.hasMarkedText(),
+                  textView.undoManager?.isUndoing != true,
+                  textView.undoManager?.isRedoing != true,
+                  text.contains("<span"),
+                  let plan = HiddenMarkup.plan(
+                      replacing: range,
+                      replacementIsEmpty: replacement.isEmpty,
+                      caret: textView.selectedRange(),
+                      tags: HiddenMarkup.tags(in: text),
+                      length: (text as NSString).length
+                  )
+            else { return true }
+            let proxy = parent.proxy
+            DispatchQueue.main.async { proxy.perform(plan, inserting: replacement) }
+            return false
+        }
+
+        // MARK: Barre de mise en forme
+
+        func observeScrolling(of scrollView: NSScrollView, textView: NSTextView) {
+            self.textView = textView
+            scrollView.contentView.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(viewMoved(_:)),
+                name: NSView.boundsDidChangeNotification, object: scrollView.contentView
+            )
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(viewMoved(_:)),
+                name: NSView.frameDidChangeNotification, object: scrollView
+            )
+        }
+
+        @objc private func viewMoved(_ notification: Notification) {
+            guard let textView, parent.proxy.selectionFrame != nil else { return }
+            updateToolbarFrame(textView)
+        }
+
+        /// Place la barre peu après la fin de la sélection (pas pendant qu'on glisse la souris).
+        private func scheduleToolbarUpdate(_ textView: NSTextView) {
+            toolbarUpdate?.cancel()
+            guard textView.selectedRange().length > 0 else {
+                if parent.proxy.selectionFrame != nil { parent.proxy.selectionFrame = nil }
+                return
+            }
+            let work = DispatchWorkItem { [weak self, weak textView] in
+                guard let self, let textView else { return }
+                self.updateToolbarFrame(textView)
+            }
+            toolbarUpdate = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
+        }
+
+        private func updateToolbarFrame(_ textView: NSTextView) {
+            let proxy = parent.proxy
+            let range = textView.selectedRange()
+            guard range.length > 0,
+                  let layoutManager = textView.layoutManager,
+                  let container = textView.textContainer,
+                  let scrollView = textView.enclosingScrollView
+            else {
+                proxy.selectionFrame = nil
+                return
+            }
+            let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let origin = textView.textContainerOrigin
+            let whole = layoutManager.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: origin.x, dy: origin.y)
+            let first = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyphs.location, length: 1), in: container).offsetBy(dx: origin.x, dy: origin.y)
+            guard whole.intersects(textView.visibleRect) else {
+                proxy.selectionFrame = nil
+                return
+            }
+            let rect = NSRect(x: first.minX, y: whole.minY, width: whole.maxX - first.minX, height: whole.height)
+            let local = textView.convert(rect, to: scrollView)
+            let top = scrollView.isFlipped ? local.minY : scrollView.bounds.height - local.maxY
+            proxy.selectionFrame = CGRect(x: local.minX, y: top, width: local.width, height: local.height)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
@@ -152,6 +307,7 @@ struct MarkdownEditor: NSViewRepresentable {
             let lines = MarkdownStyle.activeLines(in: textView.string, selection: textView.selectedRange())
             if lines != activeLines { restyle(textView) }
 
+            scheduleToolbarUpdate(textView)
             let length = textView.selectedRange().length
             let proxy = parent.proxy
             // Différé : la sélection change aussi pendant les mises à jour de SwiftUI.
@@ -192,6 +348,20 @@ struct MarkdownEditor: NSViewRepresentable {
     }
 }
 
+extension NSColor {
+    /// « #RRGGBB » (ou « RRGGBB »).
+    convenience init?(hex: String) {
+        let digits = hex.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        self.init(
+            srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
+            green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}
+
 extension NSAttributedString.Key {
     /// Caractère de balisage à ne pas afficher.
     static let markdownHidden = NSAttributedString.Key("CalliopeMarkdownHidden")
@@ -227,9 +397,6 @@ enum MarkdownHighlighter {
         storage.beginEditing()
         storage.setAttributes(baseAttributes, range: whole)
         for span in spans {
-            for marker in span.markers {
-                storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: marker)
-            }
             switch span.kind {
             case let .heading(level):
                 let font = NSFont.boldSystemFont(ofSize: headingSizes[level - 1])
@@ -255,6 +422,22 @@ enum MarkdownHighlighter {
             case .link:
                 storage.addAttribute(.foregroundColor, value: NSColor.linkColor, range: span.content)
                 storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: span.content)
+            case .strikethrough:
+                storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.content)
+                storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.content)
+            case let .color(style):
+                if let value = style.text, let color = color(value, background: false) {
+                    storage.addAttribute(.foregroundColor, value: color, range: span.content)
+                }
+                if let value = style.background, let color = color(value, background: true) {
+                    storage.addAttribute(.backgroundColor, value: color, range: span.content)
+                }
+            }
+        }
+        // Les marqueurs restent discrets, même dans un passage coloré.
+        for span in spans where !span.alwaysHidden {
+            for marker in span.markers {
+                storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: marker)
             }
         }
         for marker in MarkdownStyle.hiddenMarkers(spans, activeLines: activeLines) {
@@ -279,6 +462,17 @@ enum MarkdownHighlighter {
                 storage.addAttribute(.font, value: styled, range: subrange)
             }
         }
+    }
+
+    /// Couleur affichée pour une valeur enregistrée : celles de la palette ont une variante
+    /// pour le mode sombre ; les autres (« #RRGGBB ») sont affichées telles quelles.
+    static func color(_ value: String, background: Bool) -> NSColor? {
+        if let entry = ColorPalette.lookup(value), let light = NSColor(hex: entry.light), let dark = NSColor(hex: entry.dark) {
+            return NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            }
+        }
+        return NSColor(hex: value)
     }
 
     static func bulletGlyph(for font: NSFont) -> CGGlyph {

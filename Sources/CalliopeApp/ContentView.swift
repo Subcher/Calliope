@@ -99,6 +99,7 @@ struct SeanceEditor: View {
                 .padding(.top, 16)
                 .padding(.bottom, 4)
             MarkdownEditor(text: contentBinding, proxy: app.editor)
+                .overlay { FormatToolbarOverlay(editor: app.editor) }
         }
     }
 
