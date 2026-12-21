@@ -194,7 +194,7 @@ final class DictationController {
                 await PasteInserter.paste(text)
             } else {
                 PasteInserter.copy(text)
-                show("Texte copié : collez-le avec ⌘V. Pour qu'il soit collé tout seul, autorisez Calliope dans Accessibilité.", seconds: 8)
+                show("Texte copié : collez-le avec ⌘V. Pour qu'il soit collé tout seul : bouton « Autoriser… » dans la fenêtre de Calliope.", seconds: 8)
             }
         }
     }
@@ -286,6 +286,26 @@ enum PasteInserter {
     static func requestTrust() {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+    }
+
+    /// Efface l'autorisation Accessibilité enregistrée pour Calliope.
+    ///
+    /// Avec une signature « ad hoc », chaque recompilation est une nouvelle app pour macOS :
+    /// la case reste cochée dans Réglages Système, mais pour l'ancienne version. Repartir de zéro
+    /// permet d'autoriser la version actuelle.
+    static func resetTrust() async {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        await Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            process.arguments = ["reset", "Accessibility", bundleID]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do {
+                try process.run()
+                process.waitUntilExit()
+            } catch {}
+        }.value
     }
 
     static func openAccessibilitySettings() {

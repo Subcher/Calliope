@@ -120,7 +120,11 @@ struct AccessibilityBanner: View {
     var body: some View {
         HStack {
             Image(systemName: "hand.raised")
-            Text("Pour dicter partout avec la touche fn, autorisez Calliope dans Réglages Système › Confidentialité et sécurité › Accessibilité.")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Pour dicter partout avec fn et coller le texte dans les autres apps, autorisez Calliope dans Réglages Système › Confidentialité et sécurité › Accessibilité.")
+                Text("Cliquez « Autoriser… », puis cochez Calliope dans la liste. Si ce bandeau reste affiché, quittez et relancez Calliope.")
+                    .foregroundStyle(.secondary)
+            }
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()

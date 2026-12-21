@@ -156,10 +156,15 @@ final class AppModel {
         }
     }
 
+    /// Bouton « Autoriser… » : efface l'éventuelle autorisation d'une ancienne version de l'app,
+    /// puis la redemande pour celle-ci.
     func requestAccessibility() {
-        PasteInserter.requestTrust()
-        PasteInserter.openAccessibilitySettings()
-        configureHotkey()
+        Task {
+            if !PasteInserter.isTrusted { await PasteInserter.resetTrust() }
+            PasteInserter.requestTrust()
+            PasteInserter.openAccessibilitySettings()
+            configureHotkey()
+        }
     }
 
     // MARK: Réglages

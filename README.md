@@ -79,8 +79,11 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
 ## Utilisation (J1)
 
 - **Séances** : ⌘N crée une séance ; la liste de gauche est triée par date de modification.
-- **Éditeur** : Markdown brut avec titres mis en valeur ; ⌘Z annule aussi les insertions de la
-  dictée et de l'assistant.
+- **Éditeur** : on voit la mise en forme (titres, **gras**, *italique*, puces, citations, liens),
+  sans les caractères Markdown (`##`, `**`, `-`…). Ils réapparaissent seulement sur la ligne du
+  curseur, pour les retoucher. Pour mettre en forme, tapez-les : `## ` en début de ligne pour un
+  titre, `**mot**` pour du gras, `- ` pour une puce. Le texte enregistré reste du Markdown.
+  ⌘Z annule aussi les insertions de la dictée et de l'assistant.
 - **Assistant** (panneau de droite, bouton ✨) : chaque action porte sur la sélection, ou sur
   toute la séance s'il n'y en a pas. La réponse arrive au fil de l'eau ; avec gemma4, le modèle
   réfléchit d'abord (1 à 2 minutes, affiché). Ensuite : « Insérer dans le document » (après la
@@ -102,35 +105,26 @@ Réglages à faire une fois :
    activer Calliope (nécessaire pour la touche fn hors de Calliope et le collage).
 2. **Touche 🌐** : Réglages Système › Clavier › « Appuyer sur la touche 🌐 pour » : *Ne rien faire*.
    Si la dictée d'Apple utilise 🌐 comme raccourci, changez ce raccourci.
-3. **Signature stable** (ci-dessous) : sans elle, l'autorisation Accessibilité peut être perdue
+3. **Signature stable** (ci-dessous) : sans elle, l'autorisation Accessibilité est perdue
    à chaque recompilation.
 
 ### Signature stable (recommandé)
 
-Le script signe l'app « ad hoc ». macOS associe les autorisations (micro, accessibilité) à la
-signature, et peut donc les redemander après chaque recompilation. Pour l'éviter, créez une fois
-un certificat auto-signé :
-
-1. Ouvrez **Trousseau d'accès** › menu **Trousseau d'accès** › **Assistant de certification** ›
-   **Créer un certificat…**
-2. Nom : `Calliope Dev`, Type d'identité : *Racine auto-signée*, Type de certificat :
-   *Signature de code*.
-   Le nom doit être exactement `Calliope Dev` (majuscules et espace compris).
-3. Vérifiez qu'il est bien là (il peut être marqué « NOT_TRUSTED » : ce n'est pas gênant) :
+macOS associe les autorisations (micro, Accessibilité) à la signature de l'app. Signée « ad hoc »,
+chaque recompilation est pour lui une nouvelle app : la case Accessibilité reste cochée, mais pour
+l'ancienne version, et le texte dicté est seulement copié au lieu d'être collé. Pour l'éviter,
+créez une fois un certificat de signature (gratuit, valable 10 ans, utilisable sur ce Mac seulement) :
 
 ```bash
-security find-identity -p codesigning
+Scripts/create-signing-cert.sh
 ```
 
-4. Construisez ensuite avec :
+`Scripts/make-app.sh` l'utilise ensuite automatiquement. Après le premier passage à ce
+certificat, réautorisez Calliope une dernière fois : bouton « Autoriser… » dans l'app (il efface
+l'ancienne autorisation), cochez Calliope, puis quittez et relancez l'app.
 
-```bash
-CALLIOPE_SIGN_IDENTITY="Calliope Dev" Scripts/make-app.sh
-```
-
-Au premier passage, macOS peut demander le mot de passe de session pour que `codesign` utilise
-la clé : choisissez « Toujours autoriser ». Si le certificat est introuvable, le script le dit
-et signe « ad hoc » à la place.
+À la main, si vous préférez : Trousseau d'accès › Assistant de certification › Créer un
+certificat…, nom `Calliope Dev`, type d'identité *Racine auto-signée*, type *Signature de code*.
 
 ## Jalon J0 : benchmark sur le Mac
 

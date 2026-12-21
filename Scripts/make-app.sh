@@ -4,16 +4,16 @@
 #   Scripts/make-app.sh            # version optimisée (release)
 #   Scripts/make-app.sh debug      # version de débogage
 #
-# Signature : par défaut « ad hoc » (gratuite, sans compte développeur). macOS lie les
-# autorisations (micro, accessibilité) à la signature : avec une signature ad hoc, il peut les
-# redemander après chaque recompilation. Pour l'éviter, créez une fois un certificat
-# auto-signé (voir README, « Signature stable ») et indiquez son nom :
-#   CALLIOPE_SIGN_IDENTITY="Calliope Dev" Scripts/make-app.sh
+# Signature : avec le certificat « Calliope Dev » s'il existe (créé une fois par
+# Scripts/create-signing-cert.sh), sinon « ad hoc ». macOS lie les autorisations (micro,
+# Accessibilité) à la signature : en ad hoc, il faut les redonner après chaque recompilation.
+# Autre certificat : CALLIOPE_SIGN_IDENTITY="Mon certificat" Scripts/make-app.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 CONFIGURATION="${1:-release}"
-IDENTITY="${CALLIOPE_SIGN_IDENTITY:--}"
+IDENTITY="${CALLIOPE_SIGN_IDENTITY:-Calliope Dev}"
+REQUESTED="${CALLIOPE_SIGN_IDENTITY:-}"
 APP="build/Calliope.app"
 
 # Le certificat demandé existe-t-il (avec sa clé privée) dans les trousseaux ?
@@ -21,11 +21,14 @@ APP="build/Calliope.app"
 # on le signale clairement et on signe « ad hoc » pour que l'app fonctionne quand même.
 IDENTITIES="$(security find-identity -p codesigning 2>/dev/null || true)"
 if [ "$IDENTITY" != "-" ] && [[ "$IDENTITIES" != *"\"${IDENTITY}\""* ]]; then
-  echo "⚠︎ Certificat « ${IDENTITY} » introuvable dans les trousseaux."
-  echo "  Certificats de signature disponibles :"
-  echo "$IDENTITIES" | sed 's/^/    /'
-  echo "  Pour le créer : README, section « Signature stable »."
-  echo "  En attendant, l'app est signée « ad hoc » (macOS pourra redemander les autorisations)."
+  echo "⚠︎ Certificat « ${IDENTITY} » introuvable : signature « ad hoc »."
+  echo "  macOS redemandera l'autorisation Accessibilité après chaque recompilation."
+  if [ -n "$REQUESTED" ]; then
+    echo "  Certificats de signature disponibles :"
+    echo "$IDENTITIES" | sed 's/^/    /'
+  else
+    echo "  Pour l'éviter, une seule fois : Scripts/create-signing-cert.sh"
+  fi
   IDENTITY="-"
 fi
 
