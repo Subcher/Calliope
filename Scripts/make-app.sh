@@ -16,11 +16,11 @@ CONFIGURATION="${1:-release}"
 IDENTITY="${CALLIOPE_SIGN_IDENTITY:--}"
 APP="build/Calliope.app"
 
-echo "→ Compilation ($CONFIGURATION)…"
+echo "→ Compilation (${CONFIGURATION})…"
 swift build -c "$CONFIGURATION" --product Calliope
 BIN_DIR="$(swift build -c "$CONFIGURATION" --show-bin-path)"
 
-echo "→ Assemblage de $APP…"
+echo "→ Assemblage de ${APP}…"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Calliope" "$APP/Contents/MacOS/Calliope"
@@ -36,4 +36,4 @@ echo "→ Signature (identité : ${IDENTITY/#-/ad hoc})…"
 codesign --force --deep --sign "$IDENTITY" --entitlements Support/Calliope.entitlements "$APP"
 codesign --verify --verbose=1 "$APP"
 
-echo "✓ $APP prêt. Lancez-le avec : open $APP"
+echo "✓ ${APP} prêt. Lancez-le avec : open ${APP}"
