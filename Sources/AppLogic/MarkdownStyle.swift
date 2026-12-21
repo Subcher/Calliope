@@ -88,6 +88,7 @@ public enum MarkdownStyle {
         add(.code, Pattern.code, open: 1, close: 1)
 
         // Couleurs (après le code : une balise dans du code reste du texte).
+        var excluded = taken // où `*` et `_` ne comptent pas (code, balises, adresses des liens)
         ColorMarkup.spanPattern.enumerateMatches(in: ns as String, range: inline) { match, _, _ in
             guard let match, !taken.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) else { return }
             let content = match.range(at: 2)
@@ -95,20 +96,22 @@ public enum MarkdownStyle {
             let closing = NSRange(location: NSMaxRange(content), length: NSMaxRange(match.range) - NSMaxRange(content))
             let style = ColorStyle(css: ns.substring(with: match.range(at: 1)))
             spans.append(MarkdownSpan(kind: .color(style), content: content, markers: [opening, closing]))
+            excluded += [opening, closing]
         }
         add(.strikethrough, Pattern.strikethrough, open: 2, close: 2)
-        add(.bold, Pattern.boldStars, open: 2, close: 2)
-        add(.bold, Pattern.boldUnderscores, open: 2, close: 2)
-        add(.italic, Pattern.italicStar, open: 1, close: 1)
-        add(.italic, Pattern.italicUnderscore, open: 1, close: 1)
 
+        var links: [MarkdownSpan] = []
         Pattern.link.enumerateMatches(in: ns as String, range: inline) { match, _, _ in
             guard let match, !taken.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) else { return }
             let label = match.range(at: 1)
             let opening = NSRange(location: match.range.location, length: 1) // [
             let closing = NSRange(location: NSMaxRange(label), length: NSMaxRange(match.range) - NSMaxRange(label)) // ](url)
-            spans.append(MarkdownSpan(kind: .link, content: label, markers: [opening, closing]))
+            links.append(MarkdownSpan(kind: .link, content: label, markers: [opening, closing]))
+            excluded += [opening, closing]
         }
+
+        spans += Emphasis.spans(in: ns, range: inline, excluded: excluded)
+        spans += links
         return spans
     }
 
@@ -122,10 +125,6 @@ public enum MarkdownStyle {
         nonisolated(unsafe) static let bullet = regex(#"^[ \t]*([-*+])[ \t]+"#)
         nonisolated(unsafe) static let rule = regex(#"^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$"#)
         nonisolated(unsafe) static let code = regex(#"`[^`\n]+`"#)
-        nonisolated(unsafe) static let boldStars = regex(#"\*\*(?=\S)[^\n]+?(?<=\S)\*\*"#)
-        nonisolated(unsafe) static let boldUnderscores = regex(#"(?<!\w)__(?=\S)[^\n]+?(?<=\S)__(?!\w)"#)
-        nonisolated(unsafe) static let italicStar = regex(#"(?<![*\w])\*(?=[^\s*])[^*\n]*?(?<=[^\s*])\*(?![*\w])"#)
-        nonisolated(unsafe) static let italicUnderscore = regex(#"(?<![_\w])_(?=[^\s_])[^_\n]*?(?<=[^\s_])_(?![_\w])"#)
         nonisolated(unsafe) static let strikethrough = regex(#"~~(?=\S)[^\n]+?(?<=\S)~~"#)
         nonisolated(unsafe) static let link = regex(#"\[([^\]\n]+)\]\([^)\s]+\)"#)
 

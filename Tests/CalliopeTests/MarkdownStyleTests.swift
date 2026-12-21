@@ -43,6 +43,34 @@ struct MarkdownStyleTests {
         #expect(describe("* puce").map { $0.hasPrefix("bullet") } == [true])
     }
 
+    @Test func boldAndItalicTogether() {
+        // Ce que la barre produit en cumulant gras et italique.
+        #expect(Set(describe("Un ***lavis*** léger")) == [
+            "italic: **lavis** [*|*]",
+            "bold: lavis [**|**]",
+        ])
+        #expect(Set(describe("**gras *et italique***")) == [
+            "bold: gras *et italique* [**|**]",
+            "italic: et italique [*|*]",
+        ])
+        #expect(Set(describe("*italique **et gras***")) == [
+            "italic: italique **et gras** [*|*]",
+            "bold: et gras [**|**]",
+        ])
+        #expect(Set(describe("***gras** puis italique*")) == [
+            "bold: gras [**|**]",
+            "italic: **gras** puis italique [*|*]",
+        ])
+        #expect(Set(describe("__gras__ et _italique_")) == [
+            "bold: gras [__|__]",
+            "italic: italique [_|_]",
+        ])
+    }
+
+    @Test func linkAddressIsNotEmphasis() {
+        #expect(describe("[fiche](https://ex.org/a_b_c*d*)") == ["link: fiche [[|](https://ex.org/a_b_c*d*)]"])
+    }
+
     @Test func ruleIsNotABullet() {
         #expect(describe("---") == ["rule: --- []"])
         #expect(describe("- - -") == ["rule: - - - []"])

@@ -82,6 +82,22 @@ struct InlineFormattingTests {
         #expect(edit.applied(to: text) == "Un mot ici")
     }
 
+    @Test func boldThenItalicThenRemoveEach() throws {
+        var text = "Un mot ici"
+        var selection = (text as NSString).range(of: "mot")
+        for (style, expected) in [(InlineStyle.bold, "Un **mot** ici"), (.italic, "Un ***mot*** ici"),
+                                  (.bold, "Un *mot* ici"), (.italic, "Un mot ici")] {
+            let edit = try #require(InlineFormatting.toggle(style, in: text, selection: selection))
+            text = edit.applied(to: text)
+            selection = edit.selection
+            #expect(text == expected)
+            #expect((text as NSString).substring(with: selection) == "mot")
+        }
+        // Gras et italique reconnus tous les deux par l'éditeur.
+        let kinds = MarkdownStyle.spans(in: "Un ***mot*** ici").map(\.kind)
+        #expect(kinds.contains(.bold) && kinds.contains(.italic))
+    }
+
     @Test func italicInsideBoldIsNotConfused() throws {
         let text = "Un **mot** ici"
         #expect(!InlineFormatting.isApplied(.italic, in: text, selection: range(of: "mot", in: text)))
@@ -239,6 +255,12 @@ struct HiddenMarkdownTests {
         let text = #"<span style="color:#D44C47">**mot**</span>."#
         let word = (text as NSString).range(of: "mot")
         #expect(plan(text, replacing: word, caret: word) == ".")
+    }
+
+    @Test func deletingBoldItalicWordRemovesAllMarkers() {
+        let text = "a ***mot*** b"
+        let word = (text as NSString).range(of: "mot")
+        #expect(plan(text, replacing: word, caret: word) == "a  b")
     }
 
     @Test func plainTextIsLeftAlone() {
