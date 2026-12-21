@@ -14,7 +14,7 @@ Usage personnel uniquement : pas de distribution, pas de notarisation, pas d'App
 | Jalon | Contenu | État |
 |---|---|---|
 | Socle | Package SwiftPM, protocoles, logique pure, templates, 55 tests | ✅ fait (compilé et testé sous Linux) |
-| **J0 – Spike** | Benchmarks Ollama et WhisperKit sur le Mac | 🔜 à lancer sur le Mac (`calliope-bench`) |
+| **J0 – Spike** | Benchmarks Ollama et WhisperKit sur le Mac | ✅ fait : gemma4:12b avec réflexion, Whisper turbo compressé |
 | J1 – MVP | Éditeur, dictée (maintenir une touche pour dicter, partout dans macOS), « Structurer en séance » | squelette de fenêtre seulement |
 | J2 – Niveaux | Groupes, variantes, vue côte à côte | logique et modèles prêts, interface à faire |
 | J3 – Recherche web | Tavily, synthèse citée | pipeline prêt, interface à faire |
@@ -103,7 +103,7 @@ swift run calliope-bench system
 | RAM | LLM proposé | À comparer avec | Whisper |
 |---|---|---|---|
 | < 14 Go | `gemma4:e4b` | `gemma4:e2b` | large-v3-turbo compressé (≈ 632 Mo), déchargé après 2 min d'inactivité |
-| 14–22 Go | `gemma4:12b` ✅ validé | `mistral-nemo:12b` | idem |
+| 14–22 Go | `gemma4:12b` ✅ validé | `mistral-nemo:12b` | large-v3-turbo compressé ✅ validé, gardé en mémoire (rechargement ≈ 13 s) |
 | 22–44 Go | `mistral-small3.2:24b` | `gemma4:26b`, `gemma4:12b` | idem, gardé en mémoire |
 | ≥ 44 Go | `mistral-small3.2:24b` | `gemma4:31b`, `gemma4:26b` | large-v3-turbo complet (≈ 1,6 Go) |
 

@@ -80,7 +80,9 @@ public struct ModelRecommendation: Sendable, Equatable {
                 // gemma4:e4b écarté : 9,6 Go à télécharger, plus que le 12b.
                 llmAlternatives: ["mistral-nemo:12b"],
                 whisperModel: whisper,
-                unloadWhisperWhenIdle: true
+                // Mesuré au J0 : recharger Whisper prend environ 13 s, pour seulement 0,6 Go de
+                // mémoire. On le garde donc chargé, sinon chaque dictée commencerait par une attente.
+                unloadWhisperWhenIdle: false
             )
         case .large:
             return ModelRecommendation(

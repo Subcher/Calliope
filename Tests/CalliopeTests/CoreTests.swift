@@ -22,6 +22,8 @@ struct CoreTests {
         #expect(settings.effectiveLLMModel(for: large) == ModelRecommendation.forTier(.large).llmModel)
         #expect(settings.effectiveWhisperUnloadDelay(for: small) == 120)
         #expect(settings.effectiveWhisperUnloadDelay(for: large) == nil)
+        // 16 Go (machine de développement) : Whisper reste chargé, son rechargement prend ≈ 13 s.
+        #expect(settings.effectiveWhisperUnloadDelay(for: SystemInfo(physicalMemoryBytes: 16 * 1_073_741_824)) == nil)
 
         settings.llmModel = "mon-modele:7b"
         settings.whisperUnloadAfterSeconds = 0
