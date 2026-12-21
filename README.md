@@ -15,7 +15,7 @@ Usage personnel uniquement : pas de distribution, pas de notarisation, pas d'App
 |---|---|---|
 | Socle | Package SwiftPM, protocoles, logique pure, templates, 55 tests | ✅ fait (compilé et testé sous Linux) |
 | **J0 – Spike** | Benchmarks Ollama et WhisperKit sur le Mac | ✅ fait : gemma4:12b avec réflexion, Whisper turbo compressé |
-| J1 – MVP | Éditeur, dictée (maintenir une touche pour dicter, partout dans macOS), « Structurer en séance » | squelette de fenêtre seulement |
+| J1 – MVP | Éditeur, dictée (maintenir une touche pour dicter, partout dans macOS), « Structurer en séance » | 🧪 écrit, à compiler et tester sur le Mac |
 | J2 – Niveaux | Groupes, variantes, vue côte à côte | logique et modèles prêts, interface à faire |
 | J3 – Recherche web | Tavily, synthèse citée | pipeline prêt, interface à faire |
 | J4 – Confort | Export PDF, bibliothèque, réglages, raccourcis | export Markdown prêt |
@@ -75,6 +75,30 @@ open build/Calliope.app
 ```
 
 Au premier lancement de la dictée, macOS demande l'accès au micro.
+
+## Utilisation (J1)
+
+- **Séances** : ⌘N crée une séance ; la liste de gauche est triée par date de modification.
+- **Éditeur** : Markdown brut avec titres mis en valeur ; ⌘Z annule aussi les insertions de la
+  dictée et de l'assistant.
+- **Assistant** (panneau de droite, bouton ✨) : chaque action porte sur la sélection, ou sur
+  toute la séance s'il n'y en a pas. La réponse arrive au fil de l'eau ; avec gemma4, le modèle
+  réfléchit d'abord (1 à 2 minutes, affiché). Ensuite : « Insérer dans le document » (après la
+  sélection ou au curseur), « Remplacer la sélection » (seulement si le passage d'origine n'a pas
+  été modifié entre-temps) ou « Copier ».
+- **Dictée dans Calliope** : bouton micro ou ⇧⌘D ; la dictée s'arrête après un silence.
+- **Dictée partout** : maintenez **fn / 🌐**, parlez, relâchez. Le texte est collé au curseur de
+  l'app active, puis le presse-papiers d'avant est remis. Une pastille en haut de l'écran indique
+  l'écoute et la transcription. Si fn sert à autre chose (fn + flèche…), la dictée est annulée.
+
+Réglages à faire une fois :
+
+1. **Accessibilité** : Réglages Système › Confidentialité et sécurité › Accessibilité ›
+   activer Calliope (nécessaire pour la touche fn hors de Calliope et le collage).
+2. **Touche 🌐** : Réglages Système › Clavier › « Appuyer sur la touche 🌐 pour » : *Ne rien faire*.
+   Si la dictée d'Apple utilise 🌐 comme raccourci, changez ce raccourci.
+3. **Signature stable** (ci-dessous) : sans elle, l'autorisation Accessibilité peut être perdue
+   à chaque recompilation.
 
 ### Signature stable (recommandé)
 

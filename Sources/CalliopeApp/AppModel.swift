@@ -1,0 +1,202 @@
+#if os(macOS)
+import AppKit
+import Observation
+import CalliopeCore
+import LLMService
+import STTService
+
+/// État partagé de l'application : réglages, modèle de langage, templates, dictée.
+///
+/// Tout est sur le thread principal (`@MainActor`) ; les traitements lourds (génération,
+/// transcription) tournent dans leurs propres tâches et ne bloquent jamais l'interface.
+@MainActor
+@Observable
+final class AppModel {
+    let paths = AppPaths.standard
+    let system = SystemInfo.current
+
+    var settings: AppSettings {
+        didSet { settingsDidChange(from: oldValue) }
+    }
+
+    private(set) var templates: TemplateLibrary
+    private(set) var provider: OllamaProvider
+    private(set) var installedModels: [LLMModelInfo] = []
+    /// Message si Ollama ne répond pas (affiché dans le panneau et les réglages).
+    private(set) var ollamaProblem: String?
+    /// Calliope a-t-il l'autorisation « Accessibilité » (touche fn partout, collage dans les autres apps) ?
+    private(set) var accessibilityTrusted = false
+
+    let editor: EditorProxy
+    let assistant: AssistantModel
+    let transcriber: WhisperKitTranscriber
+    let dictation: DictationController
+
+    @ObservationIgnored private let fnMonitor: FnKeyMonitor
+    @ObservationIgnored private var trustPolling: Task<Void, Never>?
+    @ObservationIgnored private var started = false
+
+    init() {
+        let paths = AppPaths.standard
+        let system = SystemInfo.current
+        let settings = paths.loadSettings()
+        self.settings = settings
+
+        // Recopie les templates par défaut manquants (sans écraser ceux modifiés par l'utilisateur).
+        let templatesDirectory = settings.templatesDirectory ?? paths.defaultTemplatesDirectory
+        let store = TemplateStore(directory: templatesDirectory)
+        if let seed = TemplateStore.defaultSeedDirectory() {
+            _ = try? store.seedMissingTemplates(from: seed)
+        }
+        templates = store.load()
+
+        provider = OllamaProvider(baseURL: settings.ollamaBaseURL, keepAlive: settings.llmKeepAlive)
+        let transcriber = WhisperKitTranscriber(configuration: Self.whisperConfiguration(settings, system: system, paths: paths))
+        self.transcriber = transcriber
+        let editor = EditorProxy()
+        self.editor = editor
+        assistant = AssistantModel()
+        fnMonitor = FnKeyMonitor()
+        dictation = DictationController(transcriber: transcriber, editor: editor)
+        dictation.silenceDurationToStop = settings.silenceDurationToStop
+    }
+
+    /// Lancement : préchargement de Whisper, liste des modèles, touche fn.
+    func start() {
+        guard !started else { return }
+        started = true
+        dictation.preloadModel()
+        Task { await refreshModels() }
+        configureHotkey()
+    }
+
+    // MARK: Modèle de langage
+
+    var llmModel: String { settings.effectiveLLMModel(for: system) }
+
+    var promptBuilder: PromptBuilder { PromptBuilder(library: templates) }
+
+    func refreshModels() async {
+        do {
+            installedModels = try await provider.availableModels()
+            ollamaProblem = nil
+            if !installedModels.isEmpty,
+               !installedModels.contains(where: { $0.name == llmModel || $0.name == llmModel + ":latest" }) {
+                ollamaProblem = LLMError.modelNotFound(llmModel).localizedDescription
+            }
+        } catch {
+            installedModels = []
+            ollamaProblem = error.localizedDescription
+        }
+    }
+
+    /// Libellé d'une action : titre du template s'il existe, sinon libellé par défaut.
+    func label(for action: LLMAction) -> String {
+        templates.templates[action.templateID]?.title ?? action.defaultLabel
+    }
+
+    func runAssistant(_ action: LLMAction) {
+        let settings = self.settings
+        let model = llmModel
+        assistant.run(
+            action: action,
+            label: label(for: action),
+            document: editor.text,
+            selectedRange: editor.selectedRange,
+            builder: promptBuilder,
+            provider: provider,
+            request: { prepared in
+                prepared.request(
+                    model: model,
+                    contextLength: settings.llmContextLength,
+                    maxOutputTokens: settings.llmMaxOutputTokens,
+                    thinking: settings.llmThinking
+                )
+            }
+        )
+    }
+
+    // MARK: Templates
+
+    var templatesDirectory: URL { settings.templatesDirectory ?? paths.defaultTemplatesDirectory }
+
+    func reloadTemplates() {
+        templates = TemplateStore(directory: templatesDirectory).load()
+    }
+
+    // MARK: Dictée partout (touche fn)
+
+    func configureHotkey() {
+        trustPolling?.cancel()
+        trustPolling = nil
+        guard settings.dictationHotkeyEnabled else {
+            fnMonitor.stop()
+            return
+        }
+        fnMonitor.onInput = { [weak self] input in
+            self?.dictation.handleKey(input)
+        }
+        fnMonitor.start()
+        accessibilityTrusted = PasteInserter.isTrusted
+        guard !accessibilityTrusted else { return }
+        // Sans l'autorisation Accessibilité, macOS ne transmet pas les touches des autres apps.
+        // On vérifie régulièrement et on réinstalle la surveillance dès qu'elle est accordée.
+        trustPolling = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self else { return }
+                if PasteInserter.isTrusted {
+                    self.accessibilityTrusted = true
+                    self.fnMonitor.start()
+                    return
+                }
+            }
+        }
+    }
+
+    func requestAccessibility() {
+        PasteInserter.requestTrust()
+        PasteInserter.openAccessibilitySettings()
+        configureHotkey()
+    }
+
+    // MARK: Réglages
+
+    static func whisperConfiguration(_ settings: AppSettings, system: SystemInfo, paths: AppPaths) -> WhisperKitTranscriber.Configuration {
+        WhisperKitTranscriber.Configuration(
+            model: settings.effectiveWhisperModel(for: system),
+            language: settings.whisperLanguage,
+            vocabulary: settings.whisperVocabulary,
+            downloadBase: paths.whisperModelsDirectory,
+            unloadAfter: settings.effectiveWhisperUnloadDelay(for: system).map { .seconds($0) }
+        )
+    }
+
+    private func settingsDidChange(from old: AppSettings) {
+        do {
+            try paths.save(settings)
+        } catch {
+            NSLog("Calliope : réglages non enregistrés : \(error.localizedDescription)")
+        }
+        if old.ollamaBaseURL != settings.ollamaBaseURL || old.llmKeepAlive != settings.llmKeepAlive {
+            provider = OllamaProvider(baseURL: settings.ollamaBaseURL, keepAlive: settings.llmKeepAlive)
+            Task { await refreshModels() }
+        }
+        if old.llmModel != settings.llmModel {
+            Task { await refreshModels() }
+        }
+        if old.templatesDirectory != settings.templatesDirectory {
+            reloadTemplates()
+        }
+        let newWhisper = Self.whisperConfiguration(settings, system: system, paths: paths)
+        if newWhisper != Self.whisperConfiguration(old, system: system, paths: paths) {
+            let transcriber = self.transcriber
+            Task { await transcriber.update(newWhisper) }
+        }
+        dictation.silenceDurationToStop = settings.silenceDurationToStop
+        if old.dictationHotkeyEnabled != settings.dictationHotkeyEnabled {
+            configureHotkey()
+        }
+    }
+}
+#endif

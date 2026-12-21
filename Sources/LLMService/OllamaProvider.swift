@@ -9,7 +9,7 @@ import CalliopeCore
 /// - `POST /api/chat` avec `"stream": true` : la réponse est du NDJSON, une ligne JSON par
 ///   fragment (`{"message":{"content":"…"},"done":false}`), la dernière ligne a `"done": true`.
 /// - `GET /api/tags` : liste des modèles installés.
-public struct OllamaProvider: LLMProvider {
+public struct OllamaProvider: LLMEventStreaming {
     public let displayName = "Ollama"
     public var baseURL: URL
     /// Durée pendant laquelle Ollama garde le modèle chargé après la requête (ex. "10m", "0" pour décharger).
@@ -164,6 +164,27 @@ public struct OllamaProvider: LLMProvider {
                     }
                 } catch let error as URLError {
                     continuation.finish(throwing: LLMError.serverUnreachable(error.localizedDescription))
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    public func events(for request: LLMRequest) -> AsyncThrowingStream<LLMEvent, Error> {
+        let source = streamEvents(request)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await event in source {
+                        switch event {
+                        case let .thinking(text): continuation.yield(.thinking(text))
+                        case let .text(text): continuation.yield(.text(text))
+                        case let .finished(stats): continuation.yield(.finished(stoppedAtTokenLimit: stats.stoppedAtTokenLimit))
+                        }
+                    }
+                    continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
                 }

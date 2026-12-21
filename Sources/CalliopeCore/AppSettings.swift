@@ -36,6 +36,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var whisperUnloadAfterSeconds: Int?
     /// Durée de silence (secondes) qui termine automatiquement une dictée lancée au bouton.
     public var silenceDurationToStop: Double
+    /// Dictée partout dans macOS en maintenant la touche fn / 🌐.
+    public var dictationHotkeyEnabled: Bool
 
     // MARK: Recherche
     /// Nombre de résultats de recherche à récupérer et résumer.
@@ -59,6 +61,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         whisperVocabulary: String = AppSettings.defaultWhisperVocabulary,
         whisperUnloadAfterSeconds: Int? = nil,
         silenceDurationToStop: Double = 1.5,
+        dictationHotkeyEnabled: Bool = true,
         searchMaxResults: Int = 5,
         searchMaxCharactersPerPage: Int = 6000,
         templatesDirectory: URL? = nil
@@ -74,6 +77,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.whisperVocabulary = whisperVocabulary
         self.whisperUnloadAfterSeconds = whisperUnloadAfterSeconds
         self.silenceDurationToStop = silenceDurationToStop
+        self.dictationHotkeyEnabled = dictationHotkeyEnabled
         self.searchMaxResults = searchMaxResults
         self.searchMaxCharactersPerPage = searchMaxCharactersPerPage
         self.templatesDirectory = templatesDirectory
@@ -94,6 +98,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         whisperVocabulary = try c.decodeIfPresent(String.self, forKey: .whisperVocabulary) ?? d.whisperVocabulary
         whisperUnloadAfterSeconds = try c.decodeIfPresent(Int.self, forKey: .whisperUnloadAfterSeconds)
         silenceDurationToStop = try c.decodeIfPresent(Double.self, forKey: .silenceDurationToStop) ?? d.silenceDurationToStop
+        dictationHotkeyEnabled = try c.decodeIfPresent(Bool.self, forKey: .dictationHotkeyEnabled) ?? d.dictationHotkeyEnabled
         searchMaxResults = try c.decodeIfPresent(Int.self, forKey: .searchMaxResults) ?? d.searchMaxResults
         searchMaxCharactersPerPage = try c.decodeIfPresent(Int.self, forKey: .searchMaxCharactersPerPage) ?? d.searchMaxCharactersPerPage
         templatesDirectory = try c.decodeIfPresent(URL.self, forKey: .templatesDirectory)
@@ -117,7 +122,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         return ModelRecommendation.forTier(system.memoryTier).unloadWhisperWhenIdle ? 120 : nil
     }
 
-    /// Vocabulaire d'arts plastiques proposé par défaut (modifiable dans les réglages).
     /// Vocabulaire par défaut. Seuls les termes rares ou les noms propres sont utiles : Whisper
     /// connaît déjà « aquarelle » ou « composition ». Le prompt est limité à environ 600 caractères
     /// (`WhisperPrompt.defaultMaxCharacters`) ; au-delà, les derniers termes sont ignorés.

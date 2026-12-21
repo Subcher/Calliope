@@ -10,6 +10,7 @@
 //   AudioService   : capture micro (macOS) + détection de silence (VAD, logique pure)
 //   STTService     : protocole SpeechToText, implémentation WhisperKit (macOS)
 //   Persistence    : modèles SwiftData (macOS)
+//   AppLogic       : logique de l'interface sans AppKit (dictée fn, remplacement de sélection)
 //   CalliopeApp    : application SwiftUI (macOS)
 //
 // La logique pure compile et se teste aussi sous Linux (`swift test`) ;
@@ -42,6 +43,8 @@ let package = Package(
         .target(name: "SearchService", dependencies: ["CalliopeCore", "LLMService"]),
         .target(name: "LevelService", dependencies: ["CalliopeCore", "LLMService"]),
         .target(name: "AudioService", dependencies: ["CalliopeCore"], swiftSettings: macOSOnlyCode),
+        // Logique de l'interface sans AppKit (dictée fn, remplacement de sélection) : testée sous Linux.
+        .target(name: "AppLogic"),
         .target(
             name: "STTService",
             dependencies: [
@@ -59,7 +62,7 @@ let package = Package(
             name: "CalliopeApp",
             dependencies: [
                 "CalliopeCore", "LLMService", "SearchService", "LevelService",
-                "AudioService", "STTService", "Persistence",
+                "AudioService", "STTService", "Persistence", "AppLogic",
             ],
             swiftSettings: macOSOnlyCode
         ),
@@ -73,7 +76,7 @@ let package = Package(
             name: "CalliopeTests",
             dependencies: [
                 "CalliopeCore", "LLMService", "SearchService", "LevelService",
-                "AudioService", "STTService",
+                "AudioService", "STTService", "AppLogic",
             ]
         ),
     ]

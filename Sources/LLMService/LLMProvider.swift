@@ -72,7 +72,43 @@ public protocol LLMProvider: Sendable {
     func availableModels() async throws -> [LLMModelInfo]
 }
 
+/// Événement générique d'une génération, quel que soit le fournisseur.
+public enum LLMEvent: Sendable, Equatable {
+    /// Réflexion préalable du modèle : à afficher comme « le modèle réfléchit… », jamais à insérer.
+    case thinking(String)
+    /// Fragment de la réponse.
+    case text(String)
+    /// Fin de génération ; `stoppedAtTokenLimit` signale une réponse probablement coupée.
+    case finished(stoppedAtTokenLimit: Bool)
+}
+
+/// Fournisseur capable de distinguer réflexion et réponse (Ollama). Les autres fournisseurs
+/// passent par l'implémentation par défaut de `events(for:)`, qui ne produit que du texte.
+public protocol LLMEventStreaming: LLMProvider {
+    func events(for request: LLMRequest) -> AsyncThrowingStream<LLMEvent, Error>
+}
+
 extension LLMProvider {
+    /// Flux d'événements : réflexion, texte, fin. Utilisé par le panneau de l'assistant.
+    public func eventStream(for request: LLMRequest) -> AsyncThrowingStream<LLMEvent, Error> {
+        if let streaming = self as? any LLMEventStreaming {
+            return streaming.events(for: request)
+        }
+        let chunks = streamCompletion(request)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await chunk in chunks { continuation.yield(.text(chunk)) }
+                    continuation.yield(.finished(stoppedAtTokenLimit: false))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     /// Commodité : attend la réponse complète.
     public func complete(_ request: LLMRequest) async throws -> String {
         var output = ""
