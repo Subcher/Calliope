@@ -33,7 +33,7 @@ struct SequenceForm: View {
                         Text("Cycle \(cycle) (\(SeanceContext.classes(ofCycle: cycle)))").tag(cycle)
                     }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.radioGroup)
                 HStack {
                     TextField("Notion", text: $notion, prompt: Text("La lumière, l'espace…"))
                     Menu("Idées") {
@@ -42,6 +42,7 @@ struct SequenceForm: View {
                         }
                     }
                     .fixedSize()
+                    .help("Quelques notions d'arts plastiques")
                 }
                 if sequence == nil {
                     Stepper(value: $count, in: 1...15) {
@@ -60,8 +61,9 @@ struct SequenceForm: View {
                 .disabled(trimmedNotion.isEmpty)
             }
         }
-        .padding(20)
-        .frame(width: 480)
+        .padding(24)
+        .frame(width: 600)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var trimmedNotion: String { notion.trimmingCharacters(in: .whitespacesAndNewlines) }

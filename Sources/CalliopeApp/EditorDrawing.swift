@@ -287,14 +287,23 @@ struct TableLayout {
         grid.stroke()
     }
 
-    /// Le texte d'une case, sans les marqueurs Markdown les plus courants.
+    /// Le texte d'une case : couleurs et police, sans les marqueurs Markdown les plus courants.
     static func attributed(_ cell: String, header: Bool) -> NSAttributedString {
-        var text = cell
-        for marker in ["**", "__", "~~", "`"] { text = text.replacingOccurrences(of: marker, with: "") }
-        return NSAttributedString(string: text, attributes: [
-            .font: header ? headerFont : font,
-            .foregroundColor: NSColor.textColor,
-        ])
+        let result = NSMutableAttributedString()
+        for segment in ColorMarkup.segments(in: cell) {
+            var text = segment.text
+            for marker in ["**", "__", "~~", "`"] { text = text.replacingOccurrences(of: marker, with: "") }
+            let base = header ? headerFont : font
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: segment.style.font.map { EditorFont.changing(base, to: $0) } ?? base,
+                .foregroundColor: segment.style.text.flatMap { MarkdownHighlighter.color($0, background: false) } ?? NSColor.textColor,
+            ]
+            if let background = segment.style.background.flatMap({ MarkdownHighlighter.color($0, background: true) }) {
+                attributes[.backgroundColor] = background
+            }
+            result.append(NSAttributedString(string: text, attributes: attributes))
+        }
+        return result
     }
 
     private static func size(_ cell: String, header: Bool, width: CGFloat) -> CGSize {

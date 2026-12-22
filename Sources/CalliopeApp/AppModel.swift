@@ -48,7 +48,6 @@ final class AppModel {
         let settings = paths.loadSettings()
         self.settings = settings
         EditorFont.registerBundledFonts()
-        EditorFont.current = settings.editorFont
 
         // Recopie les templates par défaut manquants (sans écraser ceux modifiés par l'utilisateur).
         let templatesDirectory = settings.templatesDirectory ?? paths.defaultTemplatesDirectory
@@ -75,6 +74,11 @@ final class AppModel {
         dictation.preloadModel()
         Task { await refreshModels() }
         configureHotkey()
+        // Liste des polices préparée d'avance : la première sélection de texte n'attend pas.
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            _ = EditorFont.others
+        }
     }
 
     // MARK: Modèle de langage
@@ -222,10 +226,6 @@ final class AppModel {
             try paths.save(settings)
         } catch {
             NSLog("Calliope : réglages non enregistrés : \(error.localizedDescription)")
-        }
-        if old.editorFont != settings.editorFont {
-            EditorFont.current = settings.editorFont
-            editor.fontDidChange()
         }
         if old.ollamaBaseURL != settings.ollamaBaseURL || old.llmKeepAlive != settings.llmKeepAlive {
             provider = OllamaProvider(baseURL: settings.ollamaBaseURL, keepAlive: settings.llmKeepAlive)

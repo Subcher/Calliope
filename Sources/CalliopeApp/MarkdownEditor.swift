@@ -92,6 +92,17 @@ final class EditorProxy {
         apply(InlineFormatting.setBlock(kind, in: textView.string, selection: textView.selectedRange()))
     }
 
+    /// Police de la sélection (`EditorFont.system` = retirer).
+    func setFont(_ id: String) {
+        setColor(.font(id == EditorFont.system ? nil : id))
+    }
+
+    /// Police au début de la sélection.
+    var selectedFont: String? {
+        guard let textView else { return nil }
+        return ColorMarkup.style(in: textView.string, at: textView.selectedRange().location).font
+    }
+
     func setColor(_ change: ColorChange) {
         guard let textView else { return }
         apply(ColorMarkup.apply(change, to: textView.string, selection: textView.selectedRange()))
@@ -116,13 +127,6 @@ final class EditorProxy {
         }
         if !text.isEmpty { replace(NSRange(location: plan.insertAt, length: 0), with: text) }
         textView.setSelectedRange(NSRange(location: plan.insertAt + (text as NSString).length, length: 0))
-    }
-
-    /// Nouvelle police choisie : on refait la mise en forme (le texte ne change pas).
-    func fontDidChange() {
-        guard let textView, !textView.hasMarkedText() else { return }
-        MarkdownHighlighter.apply(to: textView)
-        revision += 1
     }
 
     func focus() {
@@ -325,7 +329,7 @@ struct MarkdownEditor: NSViewRepresentable {
         scrollView.borderType = .noBorder
         scrollView.documentView = textView
 
-        layoutManager.delegate = context.coordinator
+        layoutManager.delegate = HiddenGlyphs.shared
         textView.delegate = context.coordinator
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
@@ -363,7 +367,7 @@ struct MarkdownEditor: NSViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: MarkdownEditor
         private weak var textView: NSTextView?
         private var toolbarUpdate: Task<Void, Never>?
@@ -651,39 +655,44 @@ struct MarkdownEditor: NSViewRepresentable {
                 if proxy.selectionLength != length { proxy.selectionLength = length }
             }
         }
+    }
+}
 
-        /// Glyphes : marqueurs cachés (sans largeur) et tirets de liste dessinés en « • ».
-        func layoutManager(
-            _ layoutManager: NSLayoutManager,
-            shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
-            properties: UnsafePointer<NSLayoutManager.GlyphProperty>,
-            characterIndexes: UnsafePointer<Int>,
-            font: NSFont,
-            forGlyphRange glyphRange: NSRange
-        ) -> Int {
-            guard let storage = layoutManager.textStorage else { return 0 }
-            let count = glyphRange.length
-            var newGlyphs = Array(UnsafeBufferPointer(start: glyphs, count: count))
-            var newProperties = Array(UnsafeBufferPointer(start: properties, count: count))
-            var changed = false
-            for index in 0..<count {
-                let character = characterIndexes[index]
-                guard character < storage.length else { continue }
-                if storage.attribute(.markdownHidden, at: character, effectiveRange: nil) != nil {
-                    newProperties[index] = .null
-                    changed = true
-                } else if storage.attribute(.markdownBullet, at: character, effectiveRange: nil) != nil {
-                    // Police sans « • » : le tiret reste affiché.
-                    let bullet = MarkdownHighlighter.bulletGlyph(for: font)
-                    guard bullet != 0 else { continue }
-                    newGlyphs[index] = bullet
-                    changed = true
-                }
+/// Génération des glyphes, partagée par l'éditeur et l'export PDF.
+final class HiddenGlyphs: NSObject, NSLayoutManagerDelegate {
+    static let shared = HiddenGlyphs()
+
+    /// Glyphes : marqueurs cachés (sans largeur) et tirets de liste dessinés en « • ».
+    func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
+        properties: UnsafePointer<NSLayoutManager.GlyphProperty>,
+        characterIndexes: UnsafePointer<Int>,
+        font: NSFont,
+        forGlyphRange glyphRange: NSRange
+    ) -> Int {
+        guard let storage = layoutManager.textStorage else { return 0 }
+        let count = glyphRange.length
+        var newGlyphs = Array(UnsafeBufferPointer(start: glyphs, count: count))
+        var newProperties = Array(UnsafeBufferPointer(start: properties, count: count))
+        var changed = false
+        for index in 0..<count {
+            let character = characterIndexes[index]
+            guard character < storage.length else { continue }
+            if storage.attribute(.markdownHidden, at: character, effectiveRange: nil) != nil {
+                newProperties[index] = .null
+                changed = true
+            } else if storage.attribute(.markdownBullet, at: character, effectiveRange: nil) != nil {
+                // Police sans « • » : le tiret reste affiché.
+                let bullet = MarkdownHighlighter.bulletGlyph(for: font)
+                guard bullet != 0 else { continue }
+                newGlyphs[index] = bullet
+                changed = true
             }
-            guard changed else { return 0 }
-            layoutManager.setGlyphs(newGlyphs, properties: newProperties, characterIndexes: characterIndexes, font: font, forGlyphRange: glyphRange)
-            return count
         }
+        guard changed else { return 0 }
+        layoutManager.setGlyphs(newGlyphs, properties: newProperties, characterIndexes: characterIndexes, font: font, forGlyphRange: glyphRange)
+        return count
     }
 }
 
@@ -745,8 +754,7 @@ enum MarkdownHighlighter {
             case .quote:
                 // Marges et barre : voir `styleQuotes`.
                 storage.addAttribute(.foregroundColor, value: QuoteStyle.text, range: span.content)
-                // L'italique gêne la lecture des personnes dyslexiques : pas avec leur police.
-                if EditorFont.current != EditorFont.dyslexic { addTrait(.italic, to: span.content, in: storage) }
+                addTrait(.italic, to: span.content, in: storage)
             case let .todo(checked):
                 if checked {
                     storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.content)
@@ -773,6 +781,12 @@ enum MarkdownHighlighter {
                 storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.content)
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.content)
             case let .color(style):
+                if let choice = style.font {
+                    storage.enumerateAttribute(.font, in: span.content, options: []) { value, subrange, _ in
+                        guard let font = value as? NSFont, !font.isFixedPitch else { return } // le code reste en police fixe
+                        storage.addAttribute(.font, value: EditorFont.changing(font, to: choice), range: subrange)
+                    }
+                }
                 if let value = style.text, let color = color(value, background: false) {
                     storage.addAttribute(.foregroundColor, value: color, range: span.content)
                 }

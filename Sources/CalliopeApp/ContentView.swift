@@ -22,6 +22,7 @@ struct ContentView: View {
     @State private var showGroups = false
     @State private var form: FormRequest?
     @State private var deletingSequence: SequenceCours?
+    @State private var exportMessage: String?
 
     private struct FormRequest: Identifiable {
         let id = UUID()
@@ -30,7 +31,7 @@ struct ContentView: View {
 
     private var selectedSeance: Seance? { seances.first { $0.id == selection } }
 
-    var body: some View {
+    private var columns: some View {
         NavigationSplitView {
             sidebar
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260)
@@ -50,6 +51,10 @@ struct ContentView: View {
                 }
                 .toolbar { ToolbarItemGroup { toolbarButtons } }
         }
+    }
+
+    var body: some View {
+        columns
         .sheet(item: $form) { request in
             SequenceForm(sequence: request.sequence) { notion, cycle, count in
                 if let sequence = request.sequence {
@@ -61,6 +66,12 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showGroups) { GroupSettingsSheet() }
+        .focusedSceneValue(\.exportPDF, { exportPDF(wholeSequence: false) })
+        .alert("Export en PDF", isPresented: Binding(get: { exportMessage != nil }, set: { if !$0 { exportMessage = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(exportMessage ?? "")
+        }
         .confirmationDialog(
             "Supprimer la séquence « \(deletingSequence?.notion ?? "") » ?",
             isPresented: Binding(get: { deletingSequence != nil }, set: { if !$0 { deletingSequence = nil } }),
@@ -202,6 +213,16 @@ struct ContentView: View {
                 )
             }
         }
+        Menu {
+            Button("Cette séance…") { exportPDF(wholeSequence: false) }
+            if selectedSeance?.sequence != nil {
+                Button("Toute la séquence…") { exportPDF(wholeSequence: true) }
+            }
+        } label: {
+            Label("Exporter en PDF", systemImage: "square.and.arrow.up")
+        }
+        .help("Exporter en PDF la version affichée (⇧⌘E)")
+        .disabled(selectedSeance == nil)
         Button { showAssistant.toggle() } label: {
             Label("Assistant", systemImage: "sparkles")
         }
@@ -222,6 +243,36 @@ struct ContentView: View {
         expanded.insert(sequence.id)
         version = nil
         selection = sequence.orderedSeances.first?.id
+    }
+
+    /// Exporte la version affichée (original ou groupe) de la séance ou de toute la séquence.
+    private func exportPDF(wholeSequence: Bool) {
+        guard let seance = selectedSeance else { return }
+        let group = groups.first { $0.id == version }
+        let sequence = wholeSequence ? seance.sequence : nil
+        let sources = sequence?.orderedSeances ?? [seance]
+        let documents = sources.compactMap { source -> String? in
+            let text = group.map { source.variante(for: $0)?.content ?? "" } ?? source.content
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            // Le titre de la séance, sauf si le texte commence déjà par un titre.
+            let title = sequence == nil ? source.title.trimmingCharacters(in: .whitespacesAndNewlines) : source.label
+            return title.isEmpty || text.hasPrefix("# ") ? text : "# \(title)\n\n\(text)"
+        }
+        guard !documents.isEmpty else {
+            exportMessage = "Cette version est vide : il n'y a rien à exporter."
+            return
+        }
+        // Le nom du groupe va dans le nom du fichier, pas sur la feuille des élèves.
+        let name = [sequence?.notion ?? seance.label, group?.name].compactMap { $0 }.joined(separator: " – ")
+        do {
+            let saved = try PDFExporter.save(documents, suggestedName: name)
+            let missing = sources.count - documents.count
+            if saved, missing > 0 {
+                exportMessage = "PDF enregistré. \(missing) séance(s) sans texte dans cette version n'y figurent pas."
+            }
+        } catch {
+            exportMessage = error.localizedDescription
+        }
     }
 
     private func addSeance(to sequence: SequenceCours) {
@@ -276,7 +327,7 @@ struct SeanceEditor: View {
             }
             TextField("Titre de la séance", text: $seance.title)
                 .textFieldStyle(.plain)
-                .font(EditorFont.swiftUIFont(size: 17, bold: true, choice: app.settings.editorFont))
+                .font(.title2.bold())
                 .padding(.horizontal, 24)
                 .padding(.top, seance.sequence == nil ? 16 : 4)
                 .padding(.bottom, 4)

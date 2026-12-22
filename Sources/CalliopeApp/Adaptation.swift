@@ -203,6 +203,7 @@ struct AdaptPopover: View {
             }
             if !retouched.isEmpty {
                 Toggle("Remplacer aussi \(retouched.count) version(s) que vous avez retouchée(s)", isOn: $overwrites)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Divider()
             Text(summary(kept.count, skipped: retouched.count, hasText: !targets.isEmpty))
@@ -221,7 +222,7 @@ struct AdaptPopover: View {
             }
         }
         .padding(16)
-        .frame(width: 340)
+        .frame(width: 440)
     }
 
     private var targets: [Target] {

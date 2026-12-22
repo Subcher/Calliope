@@ -10,18 +10,32 @@ struct TableEditorView: View {
     let onCancel: () -> Void
 
     @State private var table: MarkdownTable
+    /// Couleurs et police communes à toutes les cases.
+    @State private var style: ColorStyle
 
     init(request: TableEditRequest, onSave: @escaping (MarkdownTable) -> Void, onDelete: @escaping () -> Void, onCancel: @escaping () -> Void) {
         self.request = request
         self.onSave = onSave
         self.onDelete = onDelete
         self.onCancel = onCancel
-        _table = State(initialValue: request.table)
+        let separated = request.table.separatingStyle()
+        _table = State(initialValue: separated.table)
+        _style = State(initialValue: separated.style)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Tableau").font(.headline)
+            HStack {
+                Text("Tableau").font(.headline)
+                Spacer()
+                Menu("Police : \(style.font.map { EditorFont.title($0) } ?? "système")") {
+                    ForEach(EditorFont.suggestions) { choice in
+                        Button(choice.title) { style.font = choice.id == EditorFont.system ? nil : choice.id }
+                    }
+                }
+                .fixedSize()
+                .help("Police de tout le tableau")
+            }
             ScrollView([.horizontal, .vertical]) {
                 Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 6) {
                     GridRow {
@@ -47,10 +61,9 @@ struct TableEditorView: View {
                         }
                     }
                 }
-                .font(EditorFont.swiftUIFont(size: 13, choice: EditorFont.current))
                 .padding(4)
             }
-            .frame(minHeight: 160, maxHeight: 420)
+            .frame(minHeight: 220, maxHeight: 480)
 
             HStack {
                 Button("+ Ligne") { table.addRow() }
@@ -58,11 +71,11 @@ struct TableEditorView: View {
                 Spacer()
                 Button("Supprimer le tableau", role: .destructive, action: onDelete)
                 Button("Annuler", action: onCancel).keyboardShortcut(.cancelAction)
-                Button("Valider") { onSave(table) }.keyboardShortcut(.defaultAction)
+                Button("Valider") { onSave(table.applying(style)) }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(16)
-        .frame(minWidth: 520)
+        .frame(minWidth: 720)
     }
 
     private func columnMenu(_ column: Int) -> some View {
@@ -78,6 +91,7 @@ struct TableEditorView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .help("Actions sur la colonne")
     }
 
     private func rowMenu(_ row: Int) -> some View {
@@ -92,6 +106,7 @@ struct TableEditorView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .help("Actions sur la ligne")
         .frame(width: 24)
     }
 

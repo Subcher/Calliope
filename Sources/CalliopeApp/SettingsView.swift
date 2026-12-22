@@ -8,8 +8,6 @@ import STTService
 struct SettingsView: View {
     var body: some View {
         TabView {
-            EditorSettings()
-                .tabItem { Label("Éditeur", systemImage: "textformat") }
             ModelSettings()
                 .tabItem { Label("Modèle", systemImage: "cpu") }
             DictationSettings()
@@ -17,34 +15,7 @@ struct SettingsView: View {
             TemplateSettings()
                 .tabItem { Label("Prompts", systemImage: "doc.text") }
         }
-        .frame(width: 560, height: 460)
-    }
-}
-
-private struct EditorSettings: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        @Bindable var app = app
-        let choice = app.settings.editorFont
-        Form {
-            Section {
-                Picker("Police", selection: $app.settings.editorFont) {
-                    ForEach(EditorFont.suggestions) { Text($0.title).tag($0.id) }
-                    Divider()
-                    ForEach(EditorFont.others) { Text($0.title).tag($0.id) }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Le portrait au fusain").font(EditorFont.swiftUIFont(size: 19, bold: true, choice: choice))
-                    Text("Les élèves observent « La Joconde », puis réalisent un croquis à l'œil nu.")
-                        .font(EditorFont.swiftUIFont(size: 14, choice: choice))
-                }
-                .padding(.vertical, 4)
-            } footer: {
-                Text("La police change l'affichage de toutes les séances ; le Markdown enregistré et exporté n'en contient pas. OpenDyslexic a été dessinée pour les personnes dyslexiques ; les citations n'y sont pas en italique, plus difficile à lire.")
-            }
-        }
-        .formStyle(.grouped)
+        .frame(width: 640, height: 560)
     }
 }
 

@@ -21,6 +21,8 @@ struct CalliopeApp: App {
         } catch {
             fatalError("Impossible d'ouvrir la base de données : \(error)")
         }
+        // Info-bulles plus rapides (en millisecondes ; environ 1,5 s par défaut).
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 400])
         _model = State(initialValue: AppModel())
     }
 
@@ -46,10 +48,15 @@ struct CalliopeApp: App {
                 formatButton("Liste à puces", key: "5", modifiers: [.command, .option]) { $0.setBlock(.bullet) }
                 formatButton("Liste numérotée", key: "6", modifiers: [.command, .option]) { $0.setBlock(.numbered) }
                 Divider()
-                Picker("Police", selection: fontSelection) {
-                    ForEach(EditorFont.suggestions) { Text($0.title).tag($0.id) }
+                Menu("Police de la sélection") {
+                    ForEach(EditorFont.suggestions) { choice in
+                        Button(choice.title) {
+                            if model.editor.isFocused { model.editor.setFont(choice.id) }
+                        }
+                    }
                 }
             }
+            ExportCommands()
             CommandMenu("Dictée") {
                 Button("Dicter / arrêter") { model.dictation.toggle() }
                     .keyboardShortcut("d", modifiers: [.command, .shift])
@@ -60,10 +67,6 @@ struct CalliopeApp: App {
             SettingsView()
                 .environment(model)
         }
-    }
-
-    private var fontSelection: Binding<String> {
-        Binding(get: { model.settings.editorFont }, set: { model.settings.editorFont = $0 })
     }
 
     /// Commande du menu Format (mêmes raccourcis que Notion) : seulement si l'éditeur a le curseur,

@@ -102,7 +102,8 @@ public struct PromptBuilder: Sendable {
     static let formattingRules = """
     Mise en forme : recopie sans les modifier les lignes d'image `![…](…)`. Tu peux garder et utiliser \
     les encadrés (`> [!note]`, `> [!important]`, `> [!warning]`, `> [!tip]`), les cases à cocher \
-    (`- [ ]`) et les tableaux Markdown.
+    (`- [ ]`) et les tableaux Markdown. Garde les balises `<span style="…">…</span>` autour des \
+    passages correspondants.
     """
 
     func truncate(_ text: String) -> String {

@@ -127,10 +127,13 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   séquence. Chaque version apparaît dans un onglet au-dessus du texte et se modifie comme l'original,
   qui ne change jamais. ⚠ sur un onglet : l'original a changé depuis. Une version retouchée à la main
   n'est remplacée que si vous le demandez.
-- **Police** : menu **Format › Police**, ou Réglages (⌘,) › Éditeur pour voir un aperçu et toutes
-  les polices du Mac. **OpenDyslexic**, dessinée pour les personnes dyslexiques, est fournie avec
-  Calliope (rien à installer). Le choix vaut pour toutes les séances et ne change que l'affichage :
-  le Markdown ne contient pas de police.
+- **Police** : sélectionnez du texte, puis choisissez une police dans la barre (ou menu **Format**).
+  Seul ce passage change ; ⌘A pour toute la séance, tableaux compris. **OpenDyslexic**, dessinée pour
+  les personnes dyslexiques, est fournie avec Calliope. La police d'un tableau se règle dans sa
+  fenêtre. Elle est enregistrée dans le texte : `<span style="font-family:OpenDyslexic">`.
+- **Export en PDF** : bouton de partage ou ⇧⌘E. Exporte en A4 la version affichée (original ou
+  groupe), pour la séance ou toute la séquence, avec les polices, couleurs, tableaux et images. Le nom
+  du groupe est dans le nom du fichier, pas sur la feuille.
 - **Assistant** (panneau de droite, bouton ✨) : chaque action porte sur la sélection, ou sur
   toute la séance s'il n'y en a pas. La réponse arrive au fil de l'eau ; avec gemma4, le modèle
   réfléchit d'abord (1 à 2 minutes, affiché). Ensuite : « Insérer dans le document » (après la

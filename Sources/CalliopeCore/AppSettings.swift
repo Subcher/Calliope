@@ -25,10 +25,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// sans réflexion, comme mistral-nemo.
     public var llmThinking: Bool?
 
-    // MARK: Éditeur
-    /// Police des séances : « system », « serif », « rounded » ou un nom de famille (« OpenDyslexic »…).
-    public var editorFont: String
-
     // MARK: Dictée
     /// Modèle WhisperKit choisi ; `nil` = recommandation selon la RAM.
     public var whisperModel: String?
@@ -58,7 +54,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         llmKeepAlive: String = "10m",
         llmMaxOutputTokens: Int = 6144,
         llmThinking: Bool? = nil,
-        editorFont: String = "system",
         whisperModel: String? = nil,
         whisperLanguage: String = "fr",
         whisperVocabulary: String = AppSettings.defaultWhisperVocabulary,
@@ -74,7 +69,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.llmKeepAlive = llmKeepAlive
         self.llmMaxOutputTokens = llmMaxOutputTokens
         self.llmThinking = llmThinking
-        self.editorFont = editorFont
         self.whisperModel = whisperModel
         self.whisperLanguage = whisperLanguage
         self.whisperVocabulary = whisperVocabulary
@@ -95,7 +89,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         llmKeepAlive = try c.decodeIfPresent(String.self, forKey: .llmKeepAlive) ?? d.llmKeepAlive
         llmMaxOutputTokens = try c.decodeIfPresent(Int.self, forKey: .llmMaxOutputTokens) ?? d.llmMaxOutputTokens
         llmThinking = try c.decodeIfPresent(Bool.self, forKey: .llmThinking)
-        editorFont = try c.decodeIfPresent(String.self, forKey: .editorFont) ?? d.editorFont
         whisperModel = try c.decodeIfPresent(String.self, forKey: .whisperModel)
         whisperLanguage = try c.decodeIfPresent(String.self, forKey: .whisperLanguage) ?? d.whisperLanguage
         whisperVocabulary = try c.decodeIfPresent(String.self, forKey: .whisperVocabulary) ?? d.whisperVocabulary

@@ -268,3 +268,52 @@ struct HiddenMarkdownTests {
         #expect(plan("## Titre", replacing: NSRange(location: 8, length: 0), with: "s") == nil)
     }
 }
+
+@Suite("Police d'un passage")
+struct FontMarkupTests {
+    private func applied(_ change: ColorChange, _ text: String, _ selection: NSRange? = nil) -> String? {
+        let whole = NSRange(location: 0, length: (text as NSString).length)
+        return ColorMarkup.apply(change, to: text, selection: selection ?? whole)?.applied(to: text)
+    }
+
+    @Test func cssRoundTrip() {
+        #expect(ColorStyle(font: "OpenDyslexic").css == "font-family:OpenDyslexic")
+        #expect(ColorStyle(font: "Avenir Next").css == "font-family:'Avenir Next'")
+        for font in ["OpenDyslexic", "Avenir Next", "ui-serif"] {
+            #expect(ColorStyle(css: ColorStyle(text: "#D44C47", font: font).css) == ColorStyle(text: "#D44C47", font: font))
+        }
+        #expect(ColorStyle(css: "font-family: 'Georgia', serif").font == "Georgia")
+    }
+
+    @Test func fontAndColorShareOneTag() {
+        let text = #"Un <span style="color:#D44C47">mot</span>."#
+        let selection = (text as NSString).range(of: "mot")
+        let result = applied(.font("OpenDyslexic"), text, selection)
+        #expect(result == #"Un <span style="color:#D44C47;font-family:OpenDyslexic">mot</span>."#)
+        #expect(applied(.font(nil), result!, (result! as NSString).range(of: "mot")) == text)
+        #expect(ColorMarkup.style(in: result!, at: (result! as NSString).range(of: "mot").location).font == "OpenDyslexic")
+        #expect(ColorMarkup.style(in: result!, at: 0).font == nil)
+    }
+
+    @Test func wholeDocumentKeepsItsBlocks() throws {
+        let text = "# Titre\n- [ ] tâche\n> [!note] note\n***\n![a](Images/a.png)\n| A | B |\n| --- | --- |\n| un |  |\nfin"
+        let result = try #require(applied(.font("X"), text))
+        func tag(_ s: String) -> String { "<span style=\"font-family:X\">\(s)</span>" }
+        #expect(result == "# \(tag("Titre"))\n- [ ] \(tag("tâche"))\n> [!note] \(tag("note"))\n***\n![a](Images/a.png)\n| \(tag("A")) | \(tag("B")) |\n| --- | --- |\n| \(tag("un")) |  |\n\(tag("fin"))")
+        #expect(MarkdownStyle.blocks(in: result).map(\.kind) == MarkdownStyle.blocks(in: text).map(\.kind))
+        #expect(applied(.font(nil), result) == text)
+        #expect(applied(.font("X"), "***") == nil)
+    }
+
+    @Test func tableStyleIsHiddenWhileEditing() throws {
+        let plain = MarkdownTable(header: ["A", "B"], rows: [["un", ""]])
+        let styled = plain.applying(ColorStyle(font: "OpenDyslexic"))
+        let read = try #require(MarkdownTable(markdown: styled.markdown))
+        #expect(read.separatingStyle().table == plain)
+        #expect(read.separatingStyle().style.font == "OpenDyslexic")
+        #expect(plain.separatingStyle().style.isEmpty)
+        var mixed = styled
+        mixed.rows[0][1] = "sans style"
+        #expect(mixed.separatingStyle().table == mixed)
+    }
+}

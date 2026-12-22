@@ -185,6 +185,31 @@ public struct MarkdownTable: Equatable, Sendable {
         return ([line(escapedHeader), separator] + escapedRows.map(line)).joined(separator: "\n")
     }
 
+    // MARK: Style commun (fenêtre du tableau)
+
+    /// Sépare le style partagé par toutes les cases non vides, pour les modifier sans voir de balises.
+    /// Si les cases ont des styles différents, elles sont laissées telles quelles.
+    public func separatingStyle() -> (table: MarkdownTable, style: ColorStyle) {
+        let filled = ([header] + rows).joined().filter { !$0.isEmpty }.map(ColorMarkup.segments)
+        guard let style = filled.first?.first?.style, !style.isEmpty,
+              filled.allSatisfy({ $0.count == 1 && $0[0].style == style })
+        else { return (self, ColorStyle()) }
+        return (mapCells { ColorMarkup.segments(in: $0).map(\.text).joined() }, style)
+    }
+
+    public func applying(_ style: ColorStyle) -> MarkdownTable {
+        guard !style.isEmpty else { return self }
+        return mapCells { cell in
+            let text = cell.trimmingCharacters(in: .whitespaces)
+            // Une case qui a déjà ses propres balises les garde.
+            return text.isEmpty || text.contains("<span ") ? cell : "<span style=\"\(style.css)\">\(text)</span>"
+        }
+    }
+
+    private func mapCells(_ transform: (String) -> String) -> MarkdownTable {
+        MarkdownTable(header: header.map(transform), rows: rows.map { $0.map(transform) })
+    }
+
     // MARK: Modifications (fenêtre du tableau)
 
     public mutating func addRow(at index: Int? = nil) {

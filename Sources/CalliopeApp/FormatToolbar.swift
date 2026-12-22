@@ -7,7 +7,7 @@ struct FormatToolbarOverlay: View {
     let editor: EditorProxy
 
     /// Largeur approximative de la barre, pour ne pas la faire déborder de l'éditeur.
-    private let estimatedWidth: CGFloat = 330
+    private let estimatedWidth: CGFloat = 480
     private let height: CGFloat = 34
 
     var body: some View {
@@ -44,6 +44,24 @@ struct FormatToolbar: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help("Transformer en…")
+
+            divider
+            Menu {
+                ForEach(EditorFont.suggestions) { choice in
+                    Button(choice.title) { editor.setFont(choice.id) }
+                }
+                Divider()
+                Menu("Autres polices") {
+                    ForEach(EditorFont.others) { choice in
+                        Button(choice.title) { editor.setFont(choice.id) }
+                    }
+                }
+            } label: {
+                Text(EditorFont.title(editor.selectedFont))
+            }
+            .menuStyle(.borderlessButton)
+            .frame(maxWidth: 150)
+            .help("Police du texte sélectionné")
 
             divider
             styleButton(.bold, symbol: "bold", help: "Gras (⌘B)")

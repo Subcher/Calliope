@@ -17,6 +17,7 @@ struct GroupSettingsSheet: View {
             Text("Groupes de niveau").font(.headline)
             Text("Pour chaque groupe, décrivez les élèves et les règles que l'IA doit suivre pour adapter vos séances.")
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     List(selection: $selection) {
@@ -27,12 +28,14 @@ struct GroupSettingsSheet: View {
                     .listStyle(.bordered)
                     HStack {
                         Button(action: add) { Label("Ajouter", systemImage: "plus") }
+                            .help("Ajouter un groupe")
                         Button { deleting = selected } label: { Label("Supprimer", systemImage: "minus") }
+                            .help("Supprimer le groupe choisi")
                             .disabled(selected == nil)
                     }
                     .controlSize(.small)
                 }
-                .frame(width: 200)
+                .frame(width: 230)
 
                 if let group = selected {
                     GroupEditor(group: group).id(group.id)
@@ -53,7 +56,7 @@ struct GroupSettingsSheet: View {
             }
         }
         .padding(16)
-        .frame(width: 720, height: 480)
+        .frame(minWidth: 860, minHeight: 620)
         .onAppear { if selection == nil { selection = groups.first?.id } }
         .confirmationDialog(
             "Supprimer le groupe « \(deleting?.name ?? "") » ?",

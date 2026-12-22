@@ -1,13 +1,12 @@
 #if os(macOS)
 import AppKit
-import SwiftUI
 
-/// Police des séances (éditeur, titre, tableaux). C'est un réglage d'affichage : le Markdown
-/// enregistré ne contient aucune police.
+/// Polices que l'on peut donner à un passage. Le choix est enregistré dans le texte
+/// (`<span style="font-family:…">`, voir `ColorMarkup`) ; le reste garde la police du système.
 enum EditorFont {
     static let system = "system"
-    static let serif = "serif"
-    static let rounded = "rounded"
+    static let serif = "ui-serif"
+    static let rounded = "ui-rounded"
     /// Livrée avec Calliope (dossier `Fonts`), conçue pour les lecteurs dyslexiques.
     static let dyslexic = "OpenDyslexic"
 
@@ -15,9 +14,6 @@ enum EditorFont {
         let id: String
         let title: String
     }
-
-    /// Police utilisée par l'éditeur (réglage `editorFont`).
-    static var current = system
 
     /// Les polices proposées en premier ; celles absentes de ce Mac sont retirées.
     @MainActor static let suggestions: [Choice] = {
@@ -71,7 +67,7 @@ enum EditorFont {
 
     private static var cache: [String: NSFont] = [:]
 
-    static func font(size: CGFloat, bold: Bool = false, choice: String = current) -> NSFont {
+    static func font(size: CGFloat, bold: Bool = false, choice: String = system) -> NSFont {
         let key = "\(choice)|\(size)|\(bold)"
         if let font = cache[key] { return font }
         let font = makeFont(size: size, bold: bold, choice: choice)
@@ -79,9 +75,18 @@ enum EditorFont {
         return font
     }
 
-    /// La même, pour SwiftUI.
-    static func swiftUIFont(size: CGFloat, bold: Bool = false, choice: String) -> Font {
-        Font(font(size: size, bold: bold, choice: choice) as CTFont)
+    /// Nom affiché d'une police enregistrée dans le texte (`nil` = celle du système).
+    @MainActor static func title(_ id: String?) -> String {
+        guard let id else { return "Police" }
+        return suggestions.first { $0.id == id }?.title ?? id
+    }
+
+    /// `font` dans une autre police, avec la même taille et les mêmes styles.
+    static func changing(_ font: NSFont, to choice: String) -> NSFont {
+        let traits = font.fontDescriptor.symbolicTraits
+        let changed = Self.font(size: font.pointSize, bold: traits.contains(.bold), choice: choice)
+        // L'italique des citations gêne la lecture des personnes dyslexiques : pas avec leur police.
+        return traits.contains(.italic) && choice != dyslexic ? adding(.italic, to: changed) : changed
     }
 
     private static func makeFont(size: CGFloat, bold: Bool, choice: String) -> NSFont {
