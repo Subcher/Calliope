@@ -131,3 +131,67 @@ struct LevelTests {
         #expect(llm.requests.count == 3)
     }
 }
+
+/// Modèle qui réfléchit sans fin, sauf si on le lui interdit.
+private final class OverthinkingProvider: LLMEventStreaming, @unchecked Sendable {
+    let displayName = "Factice"
+    let thoughts: Int
+    private let lock = NSLock()
+    private var _thinking: [Bool?] = []
+    var requested: [Bool?] { lock.withLock { _thinking } }
+
+    init(thoughts: Int) { self.thoughts = thoughts }
+
+    func events(for request: LLMRequest) -> AsyncThrowingStream<LLMEvent, Error> {
+        lock.withLock { _thinking.append(request.thinking) }
+        return AsyncThrowingStream { continuation in
+            if request.thinking == false {
+                continuation.yield(.text("Réponse"))
+                continuation.yield(.finished(stoppedAtTokenLimit: false))
+            } else {
+                for _ in 0..<thoughts { continuation.yield(.thinking("0123456789")) }
+                continuation.yield(.finished(stoppedAtTokenLimit: true))
+            }
+            continuation.finish()
+        }
+    }
+
+    func streamCompletion(_ request: LLMRequest) -> AsyncThrowingStream<String, Error> { AsyncThrowingStream { $0.finish() } }
+    func availableModels() async throws -> [LLMModelInfo] { [] }
+}
+
+@Suite("Réflexion trop longue")
+struct ThinkingGuardTests {
+    private func run(_ provider: OverthinkingProvider, thinking: Bool? = nil) async throws -> (text: String, thoughts: Int, truncated: Bool?) {
+        var text = "", thoughts = 0, truncated: Bool?
+        let request = LLMRequest(model: "m", messages: [.user("U")], maxOutputTokens: 100, thinking: thinking)
+        for try await event in provider.guardedEventStream(for: request) {
+            switch event {
+            case .thinking: thoughts += 1
+            case let .text(chunk): text += chunk
+            case let .finished(stopped): truncated = stopped
+            }
+        }
+        return (text, thoughts, truncated)
+    }
+
+    @Test func answersDirectlyAfterTooMuchThinking() async throws {
+        // Interrompue à la moitié de la limite (50 tokens, soit 200 caractères).
+        let long = OverthinkingProvider(thoughts: 1000)
+        let result = try await run(long)
+        #expect(result.text == "Réponse")
+        #expect(result.thoughts == 20)
+        #expect(result.truncated == false)
+        #expect(long.requested == [nil, false])
+
+        // Terminée sans rien écrire, avant cette limite.
+        let short = OverthinkingProvider(thoughts: 3)
+        #expect(try await run(short).text == "Réponse")
+        #expect(short.requested == [nil, false])
+
+        // Sans réflexion : une seule demande.
+        let direct = OverthinkingProvider(thoughts: 3)
+        #expect(try await run(direct, thinking: false).text == "Réponse")
+        #expect(direct.requested == [false])
+    }
+}

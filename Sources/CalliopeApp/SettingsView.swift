@@ -46,12 +46,14 @@ private struct ModelSettings: View {
                     Text("Selon le modèle (recommandé)").tag(Bool?.none)
                     Text("Désactivée (plus rapide)").tag(Bool?.some(false))
                 }
+                Toggle("Réfléchir aussi avant d'adapter à un groupe (beaucoup plus long)", isOn: $app.settings.adaptationThinking)
+                    .disabled(app.settings.llmThinking == false)
                 Stepper("Longueur maximale : \(app.settings.llmMaxOutputTokens) tokens",
                         value: $app.settings.llmMaxOutputTokens, in: 1024...16384, step: 1024)
                 Stepper("Contexte : \(app.settings.llmContextLength) tokens",
                         value: $app.settings.llmContextLength, in: 4096...32768, step: 2048)
             } footer: {
-                Text("La réflexion améliore les réponses mais retarde le premier mot d'une à deux minutes.")
+                Text("La réflexion améliore les réponses mais retarde le premier mot d'une à deux minutes. Elle compte dans la longueur maximale : à la moitié, Calliope l'interrompt et demande la réponse directement.")
             }
 
             Section("Serveur") {

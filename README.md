@@ -126,7 +126,8 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
 - **Adapter** (bouton avec deux personnages) : choisissez les groupes, puis cette séance ou toute la
   séquence. Chaque version apparaît dans un onglet au-dessus du texte et se modifie comme l'original,
   qui ne change jamais. ⚠ sur un onglet : l'original a changé depuis. Une version retouchée à la main
-  n'est remplacée que si vous le demandez.
+  n'est remplacée que si vous le demandez. L'IA adapte sans réflexion préalable, bien plus vite ;
+  Réglages › Modèle permet de la réactiver.
 - **Police** : sélectionnez du texte, puis choisissez une police dans la barre (ou menu **Format**).
   Seul ce passage change ; ⌘A pour toute la séance, tableaux compris. **OpenDyslexic**, dessinée pour
   les personnes dyslexiques, est fournie avec Calliope. La police d'un tableau se règle dans sa

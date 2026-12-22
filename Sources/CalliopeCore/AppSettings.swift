@@ -24,6 +24,9 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// qualité. On n'envoie pas `true` explicitement : Ollama refuserait la requête pour un modèle
     /// sans réflexion, comme mistral-nemo.
     public var llmThinking: Bool?
+    /// Réfléchir aussi avant d'adapter une séance à un groupe. Non par défaut : l'adaptation réécrit
+    /// un texte existant en suivant une consigne, et la réflexion pouvait dépasser 8 minutes.
+    public var adaptationThinking: Bool
 
     // MARK: Dictée
     /// Modèle WhisperKit choisi ; `nil` = recommandation selon la RAM.
@@ -54,6 +57,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         llmKeepAlive: String = "10m",
         llmMaxOutputTokens: Int = 6144,
         llmThinking: Bool? = nil,
+        adaptationThinking: Bool = false,
         whisperModel: String? = nil,
         whisperLanguage: String = "fr",
         whisperVocabulary: String = AppSettings.defaultWhisperVocabulary,
@@ -69,6 +73,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.llmKeepAlive = llmKeepAlive
         self.llmMaxOutputTokens = llmMaxOutputTokens
         self.llmThinking = llmThinking
+        self.adaptationThinking = adaptationThinking
         self.whisperModel = whisperModel
         self.whisperLanguage = whisperLanguage
         self.whisperVocabulary = whisperVocabulary
@@ -89,6 +94,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         llmKeepAlive = try c.decodeIfPresent(String.self, forKey: .llmKeepAlive) ?? d.llmKeepAlive
         llmMaxOutputTokens = try c.decodeIfPresent(Int.self, forKey: .llmMaxOutputTokens) ?? d.llmMaxOutputTokens
         llmThinking = try c.decodeIfPresent(Bool.self, forKey: .llmThinking)
+        adaptationThinking = try c.decodeIfPresent(Bool.self, forKey: .adaptationThinking) ?? d.adaptationThinking
         whisperModel = try c.decodeIfPresent(String.self, forKey: .whisperModel)
         whisperLanguage = try c.decodeIfPresent(String.self, forKey: .whisperLanguage) ?? d.whisperLanguage
         whisperVocabulary = try c.decodeIfPresent(String.self, forKey: .whisperVocabulary) ?? d.whisperVocabulary

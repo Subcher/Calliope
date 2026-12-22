@@ -151,7 +151,7 @@ final class AppModel {
                 llm: provider, library: templates, model: model,
                 contextLength: settings.llmContextLength,
                 maxOutputTokens: settings.llmMaxOutputTokens,
-                thinking: settings.llmThinking,
+                thinking: settings.adaptationThinking ? settings.llmThinking : false,
                 context: context
             )
         }, store: store)

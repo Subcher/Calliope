@@ -72,7 +72,7 @@ final class AssistantModel {
         phase = .waiting
         task = Task { [weak self] in
             do {
-                for try await event in provider.eventStream(for: request) {
+                for try await event in provider.guardedEventStream(for: request) {
                     guard let self, !Task.isCancelled else { return }
                     switch event {
                     case let .thinking(text):

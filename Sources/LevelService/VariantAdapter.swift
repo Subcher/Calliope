@@ -128,7 +128,7 @@ public struct VariantAdapter: Sendable {
         var output = ""
         var truncated = false
         let request = prompt.request(model: model, contextLength: contextLength, maxOutputTokens: maxOutputTokens, thinking: thinking)
-        for try await event in llm.eventStream(for: request) {
+        for try await event in llm.guardedEventStream(for: request) {
             try Task.checkCancellation()
             switch event {
             case .thinking:
@@ -143,7 +143,7 @@ public struct VariantAdapter: Sendable {
         // Un flux interrompu se termine parfois sans erreur : ne pas enregistrer un texte incomplet.
         try Task.checkCancellation()
         let content = Self.clean(output)
-        guard !content.isEmpty else { throw LLMError.invalidResponse("le modèle n'a rien écrit") }
+        guard !content.isEmpty else { throw LLMError.invalidResponse("le modèle n'a rien écrit. Réessayez, ou choisissez un autre modèle dans Réglages › Modèle") }
         continuation.yield(.finished(GeneratedVariant(
             groupID: group.id,
             content: content,
