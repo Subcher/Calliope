@@ -49,14 +49,20 @@ public struct PromptBuilder: Sendable {
     /// Limite de caractères pour le document complet passé en contexte (≈ 4 caractères par token).
     public var maxDocumentCharacters: Int
 
-    public init(library: TemplateLibrary, maxDocumentCharacters: Int = 16_000) {
+    /// Séquence de la séance en cours, ajoutée au prompt système. Ce n'est pas une variable de
+    /// template : les fichiers déjà personnalisés par l'enseignant en profitent aussi.
+    public var context: SeanceContext?
+
+    public init(library: TemplateLibrary, context: SeanceContext? = nil, maxDocumentCharacters: Int = 16_000) {
         self.library = library
+        self.context = context
         self.maxDocumentCharacters = maxDocumentCharacters
     }
 
     /// Prompt générique : système + template `templateID` rempli avec `variables`.
     public func build(templateID: String, variables: [String: String]) throws -> PreparedPrompt {
-        let system = try library.template(Self.systemTemplateID).render(variables)
+        var system = try library.template(Self.systemTemplateID).render(variables)
+        if let context { system += "\n\n" + context.promptText }
         let template = try library.template(templateID)
         let user = try template.render(variables)
         return PreparedPrompt(messages: [.system(system), .user(user)], temperature: template.temperature)
@@ -83,12 +89,21 @@ public struct PromptBuilder: Sendable {
 
     /// Prompt d'adaptation d'une séance maître à un groupe de niveau.
     public func buildAdaptation(master: String, groupName: String, groupDescription: String) throws -> PreparedPrompt {
-        try build(templateID: Self.adaptationTemplateID, variables: [
+        var prompt = try build(templateID: Self.adaptationTemplateID, variables: [
             "seance_maitre": master.trimmingCharacters(in: .whitespacesAndNewlines),
             "groupe_nom": groupName.trimmingCharacters(in: .whitespacesAndNewlines),
             "groupe_description": groupDescription.trimmingCharacters(in: .whitespacesAndNewlines),
         ])
+        // Mise en forme propre à Calliope, à ne pas perdre en route.
+        prompt.messages[0].content += "\n\n" + Self.formattingRules
+        return prompt
     }
+
+    static let formattingRules = """
+    Mise en forme : recopie sans les modifier les lignes d'image `![…](…)`. Tu peux garder et utiliser \
+    les encadrés (`> [!note]`, `> [!important]`, `> [!warning]`, `> [!tip]`), les cases à cocher \
+    (`- [ ]`) et les tableaux Markdown.
+    """
 
     func truncate(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

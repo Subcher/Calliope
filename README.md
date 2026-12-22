@@ -16,7 +16,7 @@ Usage personnel uniquement : pas de distribution, pas de notarisation, pas d'App
 | Socle | Package SwiftPM, protocoles, logique pure, templates, 55 tests | ✅ fait (compilé et testé sous Linux) |
 | **J0 – Spike** | Benchmarks Ollama et WhisperKit sur le Mac | ✅ fait : gemma4:12b avec réflexion, Whisper turbo compressé |
 | J1 – MVP | Éditeur, dictée (touche fn pour lancer et arrêter, partout dans macOS), « Structurer en séance » | 🧪 écrit, à compiler et tester sur le Mac |
-| J2 – Niveaux | Groupes, variantes, vue côte à côte | logique et modèles prêts, interface à faire |
+| J2 – Niveaux | Séquences et séances, groupes de niveau, versions adaptées en onglets | 🧪 écrit, à compiler et tester sur le Mac |
 | J3 – Recherche web | Tavily, synthèse citée | pipeline prêt, interface à faire |
 | J4 – Confort | Export PDF, bibliothèque, réglages, raccourcis | export Markdown prêt |
 
@@ -113,6 +113,20 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
     ⌫ juste après une image (ou un tableau) la sélectionne ; un second ⌫ la supprime.
 - Retour dans une liste continue la liste (puce, numéro suivant, nouvelle tâche, ligne d'encadré) ;
   Retour sur un élément vide termine la liste.
+- **Séquences et séances** : ⌘N ouvre une fenêtre pour choisir le cycle (3 ou 4), la notion et le
+  nombre de séances. La barre latérale montre une séquence par notion ; en la dépliant, une page par
+  séance de 1 heure. Glissez une séance pour changer l'ordre. Clic droit : ajouter une séance,
+  modifier ou supprimer la séquence, déplacer une séance dans une autre séquence. L'IA connaît le
+  cycle, la notion et le numéro de la séance. Les séances d'avant restent dans « Séances sans
+  séquence ». La base d'avant ce changement est copiée une fois dans
+  `~/Library/Application Support/Calliope/Sauvegarde avant séquences`.
+- **Groupes de niveau** : le bouton de réglage à droite de l'assistant ouvre la liste des groupes. Pour
+  chacun, un nom et la consigne que l'IA doit suivre. « Dyslexiques » et « Segpa » sont fournis comme
+  exemples modifiables.
+- **Adapter** (bouton avec deux personnages) : choisissez les groupes, puis cette séance ou toute la
+  séquence. Chaque version apparaît dans un onglet au-dessus du texte et se modifie comme l'original,
+  qui ne change jamais. ⚠ sur un onglet : l'original a changé depuis. Une version retouchée à la main
+  n'est remplacée que si vous le demandez.
 - **Police** : menu **Format › Police**, ou Réglages (⌘,) › Éditeur pour voir un aperçu et toutes
   les polices du Mac. **OpenDyslexic**, dessinée pour les personnes dyslexiques, est fournie avec
   Calliope (rien à installer). Le choix vaut pour toutes les séances et ne change que l'affichage :

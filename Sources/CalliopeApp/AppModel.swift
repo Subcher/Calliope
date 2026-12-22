@@ -2,7 +2,10 @@
 import AppKit
 import Observation
 import CalliopeCore
+import LevelService
 import LLMService
+import Persistence
+import SwiftData
 import STTService
 
 /// État partagé de l'application : réglages, modèle de langage, templates, dictée.
@@ -29,6 +32,9 @@ final class AppModel {
 
     let editor: EditorProxy
     let assistant: AssistantModel
+    let adaptation = AdaptationModel()
+    /// Séquence de la séance affichée, donnée à l'assistant.
+    var seanceContext: SeanceContext?
     let transcriber: WhisperKitTranscriber
     let dictation: DictationController
 
@@ -75,7 +81,10 @@ final class AppModel {
 
     var llmModel: String { settings.effectiveLLMModel(for: system) }
 
-    var promptBuilder: PromptBuilder { PromptBuilder(library: templates) }
+    var promptBuilder: PromptBuilder { PromptBuilder(library: templates, context: seanceContext) }
+
+    /// Le modèle travaille déjà (assistant ou adaptation) : une demande à la fois.
+    var isBusy: Bool { assistant.isRunning || adaptation.isRunning }
 
     func refreshModels() async {
         do {
@@ -115,6 +124,33 @@ final class AppModel {
                 )
             }
         )
+    }
+
+    // MARK: Groupes de niveau
+
+    /// Écrit une version de chaque séance pour son groupe, l'une après l'autre.
+    func adapt(_ targets: [(Seance, GroupeNiveau)], in store: ModelContext) {
+        guard !isBusy else { return }
+        let jobs = targets.map { seance, group in
+            AdaptationModel.Job(
+                seanceID: seance.id,
+                seanceLabel: seance.label,
+                master: seance.content,
+                group: group.asDescription,
+                context: seance.context,
+                previous: seance.variante(for: group).map { ContentFingerprint($0.content) }
+            )
+        }
+        let provider = self.provider, templates = self.templates, model = llmModel, settings = self.settings
+        adaptation.start(jobs, adapter: { context in
+            VariantAdapter(
+                llm: provider, library: templates, model: model,
+                contextLength: settings.llmContextLength,
+                maxOutputTokens: settings.llmMaxOutputTokens,
+                thinking: settings.llmThinking,
+                context: context
+            )
+        }, store: store)
     }
 
     // MARK: Templates

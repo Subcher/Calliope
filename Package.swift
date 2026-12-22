@@ -57,7 +57,7 @@ let package = Package(
             ],
             swiftSettings: macOSOnlyCode
         ),
-        .target(name: "Persistence", dependencies: ["CalliopeCore", "LevelService"], swiftSettings: macOSOnlyCode),
+        .target(name: "Persistence", dependencies: ["CalliopeCore", "LevelService", "LLMService"], swiftSettings: macOSOnlyCode),
         .executableTarget(
             name: "CalliopeApp",
             dependencies: [

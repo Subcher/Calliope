@@ -78,6 +78,32 @@ struct LevelTests {
         #expect(variant.generatedFingerprint == ContentFingerprint(variant.content))
     }
 
+    @Test func answerIsCleanedAndNeverEmpty() async throws {
+        #expect(VariantAdapter.clean("```markdown\n# Titre\n\nTexte\n```\n") == "# Titre\n\nTexte")
+        #expect(VariantAdapter.clean("Texte\n```\ncode\n```") == "Texte\n```\ncode\n```")
+
+        let adapter = VariantAdapter(llm: FakeLLMProvider { _ in "  \n" }, library: repositoryTemplateLibrary(), model: "m")
+        await #expect(throws: LLMError.self) {
+            for try await _ in adapter.adapt(master: master, to: LevelGroupDescription(name: "A", description: "")) {}
+        }
+    }
+
+    @Test func promptCarriesGroupRulesAndSequence() async throws {
+        let llm = FakeLLMProvider { _ in "Variante" }
+        let adapter = VariantAdapter(
+            llm: llm, library: repositoryTemplateLibrary(), model: "m", maxOutputTokens: 500, thinking: false,
+            context: SeanceContext(cycle: 4, notion: "La lumière", number: 2, count: 5)
+        )
+        let group = try #require(LevelGroupDescription.defaults.first)
+        for try await _ in adapter.adapt(master: master, to: group) {}
+        let request = try #require(llm.requests.first)
+        #expect(request.maxOutputTokens == 500)
+        #expect(request.thinking == false)
+        #expect(request.messages[0].content.contains("séance 2 sur 5 d'une séquence d'arts plastiques de cycle 4 (5e, 4e, 3e) sur la notion « La lumière »"))
+        #expect(request.messages[0].content.contains("![…](…)"))
+        #expect(request.messages[1].content.contains("une seule action par ligne"))
+    }
+
     @Test func adaptAllRunsSequentiallyAndContinuesAfterFailure() async throws {
         struct Panne: Error {}
         let llm = FakeLLMProvider { request in
@@ -96,7 +122,7 @@ struct LevelTests {
             case let .started(id): startedIDs.append(id)
             case let .finished(variant): finishedIDs.append(variant.groupID)
             case let .failed(id, _): failedIDs.append(id)
-            case .delta: break
+            case .delta, .thinking: break
             }
         }
         #expect(startedIDs == groups.map(\.id))

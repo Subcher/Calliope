@@ -116,7 +116,7 @@ struct AssistantPanel: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            actions(disabled: assistant.isRunning || !app.editor.isAttached)
+            actions(disabled: app.isBusy || !app.editor.isAttached)
             Divider()
             status(assistant)
             ScrollView {

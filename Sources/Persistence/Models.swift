@@ -3,6 +3,42 @@ import Foundation
 import SwiftData
 import CalliopeCore
 import LevelService
+import LLMService
+
+/// Une séquence : une notion travaillée à un cycle, en plusieurs séances de 1 heure.
+/// (« SequenceCours » : `Sequence` est déjà un type de Swift.)
+@Model
+public final class SequenceCours {
+    public var id: UUID = UUID()
+    public var notion: String = ""
+    /// 3 ou 4.
+    public var cycle: Int = 4
+    public var createdAt: Date = Date()
+
+    @Relationship(deleteRule: .cascade, inverse: \Seance.sequence)
+    public var seances: [Seance] = []
+
+    public init(notion: String, cycle: Int) {
+        self.id = UUID()
+        self.notion = notion
+        self.cycle = cycle
+        self.createdAt = Date()
+    }
+
+    public var orderedSeances: [Seance] {
+        seances.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) }
+    }
+
+    /// Ajoute une séance à la fin (déjà existante, ou nouvelle si `seance` est `nil`).
+    @discardableResult
+    public func append(_ seance: Seance? = nil, in context: ModelContext) -> Seance {
+        let added = seance ?? Seance(title: "")
+        if seance == nil { context.insert(added) }
+        added.position = (seances.map(\.position).max() ?? -1) + 1
+        seances.append(added)
+        return added
+    }
+}
 
 /// Une séance : la version « maître » et ses variantes par groupe de niveau.
 @Model
@@ -13,6 +49,10 @@ public final class Seance {
     public var content: String = ""
     public var createdAt: Date = Date()
     public var updatedAt: Date = Date()
+    /// Ordre dans la séquence.
+    public var position: Int = 0
+    /// `nil` pour les séances créées avant les séquences.
+    public var sequence: SequenceCours?
 
     @Relationship(deleteRule: .cascade, inverse: \Variante.seance)
     public var variantes: [Variante] = []
@@ -27,6 +67,24 @@ public final class Seance {
 
     public func variante(for group: GroupeNiveau) -> Variante? {
         variantes.first { $0.groupe?.id == group.id }
+    }
+
+    /// Numéro dans la séquence (à partir de 1).
+    public var number: Int? {
+        guard let index = sequence?.orderedSeances.firstIndex(where: { $0.id == id }) else { return nil }
+        return index + 1
+    }
+
+    /// « Séance 2 – Le portrait au fusain ».
+    public var label: String {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number else { return name.isEmpty ? "Sans titre" : name }
+        return name.isEmpty ? "Séance \(number)" : "Séance \(number) – \(name)"
+    }
+
+    public var context: SeanceContext? {
+        guard let sequence, let number else { return nil }
+        return SeanceContext(cycle: sequence.cycle, notion: sequence.notion, number: number, count: sequence.seances.count)
     }
 }
 
@@ -71,10 +129,9 @@ public final class Variante {
     public var seance: Seance?
     public var groupe: GroupeNiveau?
 
-    public init(seance: Seance, groupe: GroupeNiveau, content: String = "") {
+    /// À insérer dans le contexte avant de la relier à sa séance et à son groupe.
+    public init(content: String = "") {
         self.id = UUID()
-        self.seance = seance
-        self.groupe = groupe
         self.content = content
         self.updatedAt = Date()
     }
@@ -98,7 +155,7 @@ public final class Variante {
 }
 
 public enum CalliopeStore {
-    public static let schema = Schema([Seance.self, GroupeNiveau.self, Variante.self])
+    public static let schema = Schema([SequenceCours.self, Seance.self, GroupeNiveau.self, Variante.self])
 
     /// Conteneur SwiftData stocké dans `~/Library/Application Support/Calliope/Calliope.store`.
     public static func makeContainer(paths: AppPaths = .standard, inMemory: Bool = false) throws -> ModelContainer {
@@ -107,9 +164,28 @@ public enum CalliopeStore {
             configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         } else {
             try paths.ensureExists()
+            backUpBeforeSequences(paths)
             configuration = ModelConfiguration(schema: schema, url: paths.root.appendingPathComponent("Calliope.store"))
         }
         return try ModelContainer(for: schema, configurations: [configuration])
+    }
+
+    /// L'ajout des séquences modifie la base : on en garde une copie, une seule fois, avant de l'ouvrir.
+    private static func backUpBeforeSequences(_ paths: AppPaths) {
+        let fm = FileManager.default
+        let backup = paths.root.appendingPathComponent("Sauvegarde avant séquences", isDirectory: true)
+        guard fm.fileExists(atPath: paths.root.appendingPathComponent("Calliope.store").path),
+              !fm.fileExists(atPath: backup.path)
+        else { return }
+        do {
+            try fm.createDirectory(at: backup, withIntermediateDirectories: true)
+            for name in ["Calliope.store", "Calliope.store-wal", "Calliope.store-shm"] {
+                let file = paths.root.appendingPathComponent(name)
+                if fm.fileExists(atPath: file.path) { try fm.copyItem(at: file, to: backup.appendingPathComponent(name)) }
+            }
+        } catch {
+            NSLog("Calliope : sauvegarde de la base impossible : \(error.localizedDescription)")
+        }
     }
 }
 #endif
