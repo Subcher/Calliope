@@ -40,6 +40,12 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// Dictée partout dans macOS : un appui sur fn / 🌐 pour lancer, un autre pour arrêter.
     public var dictationHotkeyEnabled: Bool
 
+    // MARK: Bulletins
+    /// Bulle déplaçable, visible quand une autre app est active.
+    public var bubbleEnabled: Bool
+    /// Bouton « Reformuler » au-dessus du texte sélectionné dans Safari.
+    public var selectionButtonEnabled: Bool
+
     // MARK: Recherche
     /// Nombre de résultats de recherche à récupérer et résumer.
     public var searchMaxResults: Int
@@ -63,6 +69,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         whisperVocabulary: String = AppSettings.defaultWhisperVocabulary,
         whisperUnloadAfterSeconds: Int? = nil,
         dictationHotkeyEnabled: Bool = true,
+        bubbleEnabled: Bool = true,
+        selectionButtonEnabled: Bool = true,
         searchMaxResults: Int = 5,
         searchMaxCharactersPerPage: Int = 6000,
         templatesDirectory: URL? = nil
@@ -79,6 +87,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.whisperVocabulary = whisperVocabulary
         self.whisperUnloadAfterSeconds = whisperUnloadAfterSeconds
         self.dictationHotkeyEnabled = dictationHotkeyEnabled
+        self.bubbleEnabled = bubbleEnabled
+        self.selectionButtonEnabled = selectionButtonEnabled
         self.searchMaxResults = searchMaxResults
         self.searchMaxCharactersPerPage = searchMaxCharactersPerPage
         self.templatesDirectory = templatesDirectory
@@ -100,6 +110,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         whisperVocabulary = try c.decodeIfPresent(String.self, forKey: .whisperVocabulary) ?? d.whisperVocabulary
         whisperUnloadAfterSeconds = try c.decodeIfPresent(Int.self, forKey: .whisperUnloadAfterSeconds)
         dictationHotkeyEnabled = try c.decodeIfPresent(Bool.self, forKey: .dictationHotkeyEnabled) ?? d.dictationHotkeyEnabled
+        bubbleEnabled = try c.decodeIfPresent(Bool.self, forKey: .bubbleEnabled) ?? d.bubbleEnabled
+        selectionButtonEnabled = try c.decodeIfPresent(Bool.self, forKey: .selectionButtonEnabled) ?? d.selectionButtonEnabled
         searchMaxResults = try c.decodeIfPresent(Int.self, forKey: .searchMaxResults) ?? d.searchMaxResults
         searchMaxCharactersPerPage = try c.decodeIfPresent(Int.self, forKey: .searchMaxCharactersPerPage) ?? d.searchMaxCharactersPerPage
         templatesDirectory = try c.decodeIfPresent(URL.self, forKey: .templatesDirectory)

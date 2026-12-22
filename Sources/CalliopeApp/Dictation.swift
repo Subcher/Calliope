@@ -322,25 +322,12 @@ enum PasteInserter {
     /// Colle `text` au curseur de l'app active (⌘V simulé), puis remet le presse-papiers d'avant.
     static func paste(_ text: String) async {
         let pasteboard = NSPasteboard.general
-        let saved: [NSPasteboardItem] = (pasteboard.pasteboardItems ?? []).map { item in
-            let copy = NSPasteboardItem()
-            for type in item.types {
-                if let data = item.data(forType: type) { copy.setData(data, forType: type) }
-            }
-            return copy
-        }
+        let saved = savedItems(of: pasteboard)
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         let ourChange = pasteboard.changeCount
-
-        // Touche V (code 9 : même position en AZERTY et en QWERTY) avec ⌘.
-        let source = CGEventSource(stateID: .combinedSessionState)
-        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true)
-        keyDown?.flags = .maskCommand
-        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false)
-        keyUp?.flags = .maskCommand
-        keyDown?.post(tap: .cghidEventTap)
-        keyUp?.post(tap: .cghidEventTap)
+        // Touche V (code 9 : même position en AZERTY et en QWERTY).
+        pressCommand(9)
 
         // On laisse à l'app le temps de lire le presse-papiers avant de le restaurer,
         // sauf si quelqu'un l'a modifié entre-temps.
@@ -348,6 +335,43 @@ enum PasteInserter {
         if pasteboard.changeCount == ourChange, !saved.isEmpty {
             pasteboard.clearContents()
             pasteboard.writeObjects(saved)
+        }
+    }
+
+    /// Texte sélectionné dans l'app active, lu avec un ⌘C simulé ; le presse-papiers est remis comme avant.
+    static func copySelection() async -> String? {
+        let pasteboard = NSPasteboard.general
+        let saved = savedItems(of: pasteboard)
+        let before = pasteboard.changeCount
+        // Touche C (code 8 : même position en AZERTY et en QWERTY).
+        pressCommand(8)
+        for _ in 0..<10 where pasteboard.changeCount == before {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        // Rien n'a été copié : pas de sélection.
+        guard pasteboard.changeCount != before else { return nil }
+        let text = pasteboard.string(forType: .string)
+        pasteboard.clearContents()
+        if !saved.isEmpty { pasteboard.writeObjects(saved) }
+        return text
+    }
+
+    private static func savedItems(of pasteboard: NSPasteboard) -> [NSPasteboardItem] {
+        (pasteboard.pasteboardItems ?? []).map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types {
+                if let data = item.data(forType: type) { copy.setData(data, forType: type) }
+            }
+            return copy
+        }
+    }
+
+    private static func pressCommand(_ key: CGKeyCode) {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        for isDown in [true, false] {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: isDown)
+            event?.flags = .maskCommand
+            event?.post(tap: .cghidEventTap)
         }
     }
 }

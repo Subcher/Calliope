@@ -37,6 +37,8 @@ final class AppModel {
     var seanceContext: SeanceContext?
     let transcriber: WhisperKitTranscriber
     let dictation: DictationController
+    /// Bulle et reformulation des remarques de bulletin, par-dessus les autres apps.
+    let bulletins = BulletinAssistant()
 
     @ObservationIgnored private let fnMonitor: FnKeyMonitor
     @ObservationIgnored private var trustPolling: Task<Void, Never>?
@@ -68,12 +70,13 @@ final class AppModel {
     }
 
     /// Lancement : préchargement de Whisper, liste des modèles, touche fn.
-    func start() {
+    func start(container: ModelContainer) {
         guard !started else { return }
         started = true
         dictation.preloadModel()
         Task { await refreshModels() }
         configureHotkey()
+        bulletins.start(app: self, container: container)
         // Liste des polices préparée d'avance : la première sélection de texte n'attend pas.
         Task {
             try? await Task.sleep(for: .seconds(3))
@@ -89,8 +92,8 @@ final class AppModel {
         PromptBuilder(library: templates, context: seanceContext, references: ReferenceArtistique.notebook(in: store))
     }
 
-    /// Le modèle travaille déjà (assistant ou adaptation) : une demande à la fois.
-    var isBusy: Bool { assistant.isRunning || adaptation.isRunning }
+    /// Le modèle travaille déjà (assistant, adaptation ou bulletin) : une demande à la fois.
+    var isBusy: Bool { assistant.isRunning || adaptation.isRunning || bulletins.rewriter.isRunning }
 
     func refreshModels() async {
         do {
@@ -174,17 +177,13 @@ final class AppModel {
     func configureHotkey() {
         trustPolling?.cancel()
         trustPolling = nil
-        guard settings.dictationHotkeyEnabled else {
-            fnMonitor.stop()
-            return
-        }
         fnMonitor.onInput = { [weak self] input in
             self?.dictation.handleKey(input)
         }
         fnMonitor.onEscape = { [weak self] in
             self?.dictation.cancelIfListening()
         }
-        fnMonitor.start()
+        if settings.dictationHotkeyEnabled { fnMonitor.start() } else { fnMonitor.stop() }
         accessibilityTrusted = PasteInserter.isTrusted
         guard !accessibilityTrusted else { return }
         // Sans l'autorisation Accessibilité, macOS ne transmet pas les touches des autres apps.
@@ -195,7 +194,8 @@ final class AppModel {
                 guard let self else { return }
                 if PasteInserter.isTrusted {
                     self.accessibilityTrusted = true
-                    self.fnMonitor.start()
+                    if self.settings.dictationHotkeyEnabled { self.fnMonitor.start() }
+                    self.bulletins.settingsDidChange()
                     return
                 }
             }
@@ -248,6 +248,9 @@ final class AppModel {
         }
         if old.dictationHotkeyEnabled != settings.dictationHotkeyEnabled {
             configureHotkey()
+        }
+        if old.bubbleEnabled != settings.bubbleEnabled || old.selectionButtonEnabled != settings.selectionButtonEnabled {
+            bulletins.settingsDidChange()
         }
     }
 }

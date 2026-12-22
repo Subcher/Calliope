@@ -233,6 +233,10 @@ struct ContentView: View {
             Label("Références", systemImage: "books.vertical")
         }
         .help("Références artistiques par notion, consultées par l'IA")
+        Button { app.bulletins.showRemarks() } label: {
+            Label("Remarques de bulletin", systemImage: "text.bubble")
+        }
+        .help("Remarques de bulletin dont l'IA s'inspire")
         Button { showGroups = true } label: {
             Label("Groupes de niveau", systemImage: "slider.horizontal.3")
         }

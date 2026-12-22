@@ -133,6 +133,15 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   temps). À chaque demande, Calliope donne à l'IA les références liées à la notion de la séquence ou
   au texte, et l'IA les cite si elles sont utiles. Pour adapter, reformuler ou raccourcir, seules les
   références déjà citées dans la séance sont transmises.
+- **Bulletins (Pronote dans Safari)** : quand une autre app est active, une bulle déplaçable apparaît.
+  Son menu permet de reformuler la sélection, d'ouvrir vos remarques, de dicter ou de revenir à Calliope.
+  - Dans Safari, sélectionnez une remarque : un bouton « Reformuler » apparaît au-dessus. Précisez si
+    vous voulez comment la reformuler, relisez et corrigez la proposition, puis « Remplacer ».
+  - Calliope ne remplace que si la même remarque est encore sélectionnée. Sinon, il copie le texte.
+  - **Mes remarques** (aussi dans la barre d'outils) : vos remarques habituelles par catégorie, une par
+    ligne. L'IA s'inspire surtout de celles qui ressemblent à la remarque.
+  - L'autorisation « Accessibilité » est nécessaire. Tout se passe sur le Mac ; ni la remarque ni la
+    proposition ne sont enregistrées. Réglages › Bulletins permet de masquer la bulle ou le bouton.
 - L'IA place elle-même les éléments du menu « / » (encadrés, tableaux, tâches, citations…). Pour en
   imposer ou en exclure, écrivez-le dans la consigne du groupe ou dans les prompts (Réglages › Prompts).
 - **Police** : sélectionnez du texte, puis choisissez une police dans la barre (ou menu **Format**).

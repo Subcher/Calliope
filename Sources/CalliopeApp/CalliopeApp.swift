@@ -31,7 +31,7 @@ struct CalliopeApp: App {
             ContentView()
                 .environment(model)
                 .frame(minWidth: 960, minHeight: 600)
-                .task { model.start() }
+                .task { model.start(container: container) }
         }
         .modelContainer(container)
         .commands {

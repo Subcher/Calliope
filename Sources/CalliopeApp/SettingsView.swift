@@ -12,6 +12,8 @@ struct SettingsView: View {
                 .tabItem { Label("Modèle", systemImage: "cpu") }
             DictationSettings()
                 .tabItem { Label("Dictée", systemImage: "mic") }
+            BulletinSettings()
+                .tabItem { Label("Bulletins", systemImage: "text.bubble") }
             TemplateSettings()
                 .tabItem { Label("Prompts", systemImage: "doc.text") }
         }
@@ -125,6 +127,32 @@ private struct DictationSettings: View {
     private var dictationState: String {
         if let problem = app.dictation.modelProblem { return problem }
         return app.dictation.modelReady ? "Prêt" : "Chargement…"
+    }
+}
+
+private struct BulletinSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var app = app
+        Form {
+            Section {
+                Toggle("Afficher la bulle quand une autre app est active", isOn: $app.settings.bubbleEnabled)
+                Toggle("Afficher « Reformuler » au-dessus du texte sélectionné dans Safari", isOn: $app.settings.selectionButtonEnabled)
+                if !app.accessibilityTrusted {
+                    HStack {
+                        Text("Autorisation « Accessibilité » nécessaire.").foregroundStyle(.orange)
+                        Button("Autoriser…") { app.requestAccessibility() }
+                    }
+                }
+            } footer: {
+                Text("Calliope lit seulement le texte que vous sélectionnez, jamais les mots de passe. Il est reformulé par votre modèle local et n'est pas enregistré.")
+            }
+            Section {
+                Button("Ouvrir mes remarques…") { app.bulletins.showRemarks() }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 

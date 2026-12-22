@@ -187,8 +187,46 @@ public final class ReferenceArtistique {
     }
 }
 
+/// Une catégorie de remarques de bulletin (« En progrès », « Bavardages »…).
+@Model
+public final class CategorieRemarques {
+    public var id: UUID = UUID()
+    public var name: String = ""
+    /// Une remarque par ligne.
+    public var text: String = ""
+    public var sortIndex: Int = 0
+    public var createdAt: Date = Date()
+
+    public init(name: String, sortIndex: Int = 0) {
+        self.id = UUID()
+        self.name = name
+        self.sortIndex = sortIndex
+        self.createdAt = Date()
+    }
+
+    public var remarks: [ReportRemark] { ReportRemark.parse(text, category: name) }
+
+    public static func allRemarks(in context: ModelContext) -> [ReportRemark] {
+        let descriptor = FetchDescriptor<CategorieRemarques>(sortBy: [SortDescriptor(\.sortIndex), SortDescriptor(\.createdAt)])
+        return ((try? context.fetch(descriptor)) ?? []).flatMap(\.remarks)
+    }
+
+    /// Première ouverture : des catégories vides, à remplir. Supprimées, elles ne reviennent pas.
+    public static func seedDefaults(in context: ModelContext) {
+        let key = "categoriesDeRemarquesInitialisees"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        guard (try? context.fetchCount(FetchDescriptor<CategorieRemarques>())) == 0 else { return }
+        let names = ["Très bon travail", "Travail satisfaisant", "En progrès", "Manque d'investissement", "Bavardages"]
+        for (index, name) in names.enumerated() {
+            context.insert(CategorieRemarques(name: name, sortIndex: index))
+        }
+        try? context.save()
+    }
+}
+
 public enum CalliopeStore {
-    public static let schema = Schema([SequenceCours.self, Seance.self, GroupeNiveau.self, Variante.self, ReferenceArtistique.self])
+    public static let schema = Schema([SequenceCours.self, Seance.self, GroupeNiveau.self, Variante.self, ReferenceArtistique.self, CategorieRemarques.self])
 
     /// Conteneur SwiftData stocké dans `~/Library/Application Support/Calliope/Calliope.store`.
     public static func makeContainer(paths: AppPaths = .standard, inMemory: Bool = false) throws -> ModelContainer {
