@@ -79,8 +79,8 @@ struct LevelTests {
     }
 
     @Test func answerIsCleanedAndNeverEmpty() async throws {
-        #expect(VariantAdapter.clean("```markdown\n# Titre\n\nTexte\n```\n") == "# Titre\n\nTexte")
-        #expect(VariantAdapter.clean("Texte\n```\ncode\n```") == "Texte\n```\ncode\n```")
+        #expect(AIMarkdown.normalize("```markdown\n# Titre\n\nTexte\n```\n") == "# Titre\n\nTexte")
+        #expect(AIMarkdown.normalize("Texte\n```\ncode\n```") == "Texte\n```\ncode\n```")
 
         let adapter = VariantAdapter(llm: FakeLLMProvider { _ in "  \n" }, library: repositoryTemplateLibrary(), model: "m")
         await #expect(throws: LLMError.self) {

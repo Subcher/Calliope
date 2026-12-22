@@ -70,3 +70,57 @@ struct PromptBuilderTests {
         }
     }
 }
+
+@Suite("Références artistiques et éléments de mise en forme")
+struct ArtReferenceTests {
+    let soulages = ArtReference(notion: .lumiere, artist: "Pierre Soulages", title: "Outrenoir", date: "1979", notes: "Le noir\nreflète la lumière.")
+    let klein = ArtReference(notion: .couleur, artist: "Yves Klein", title: "IKB 3", date: "1960")
+    let serra = ArtReference(notion: .espace, artist: "Richard Serra", title: "La matière du temps", date: "2005")
+
+    private func select(_ text: String, notion: String? = nil, mentionedOnly: Bool = false, max: Int = 3000) -> [ArtReference] {
+        ArtReferenceSelector.select(from: [soulages, klein, serra], text: text, sequenceNotion: notion, mentionedOnly: mentionedOnly, maxCharacters: max)
+    }
+
+    @Test func nineNotions() {
+        #expect(ArtNotion.allCases.count == 9)
+        #expect(ArtNotion.geste.title(forCycle: 3) == "Corps")
+        #expect(ArtNotion.geste.title(forCycle: 4) == "Geste")
+    }
+
+    @Test func picksWhatTheRequestNeeds() {
+        #expect(select("Peindre un ciel.", notion: "La LUMIÈRE") == [soulages])
+        // Cité dans le texte d'abord, puis la notion de la séquence.
+        #expect(select("Observer un tableau de Klein.", notion: "Lumière") == [klein, soulages])
+        #expect(select("Jouer avec les couleurs.") == [klein])
+        // Aucun lien : tout le carnet, dans l'ordre, tant qu'il y a la place.
+        #expect(select("Dessiner.") == [soulages, klein, serra])
+        #expect(select("Dessiner.", max: 50).count == 1)
+        #expect(ArtReferenceSelector.select(from: [], text: "x", sequenceNotion: "Forme").isEmpty)
+    }
+
+    @Test func rewritingOnlyUsesQuotedReferences() {
+        #expect(select("Travailler la couleur.", notion: "Lumière", mentionedOnly: true).isEmpty)
+        #expect(select("Comme Soulages, jouer avec le noir.", mentionedOnly: true) == [soulages])
+    }
+
+    @Test func promptsCarryReferencesAndElements() throws {
+        let builder = PromptBuilder(
+            library: repositoryTemplateLibrary(),
+            context: SeanceContext(cycle: 4, notion: "Lumière", number: 1, count: 3),
+            references: [soulages, klein]
+        )
+        let system = try builder.build(action: .structurer, selection: nil, document: "Dessiner.").messages[0].content
+        #expect(system.contains("- [Lumière] Pierre Soulages, *Outrenoir*, 1979 : Le noir reflète la lumière."))
+        #expect(!system.contains("Klein"))
+        #expect(system.contains("> [!important]"))
+        let adapted = try builder.buildAdaptation(master: "Dessiner.", groupName: "A", groupDescription: "B").messages[0].content
+        #expect(!adapted.contains("Carnet"))
+        #expect(adapted.contains("- [ ]"))
+    }
+
+    @Test func calloutHeadersAreJoined() {
+        #expect(AIMarkdown.normalize("> [!important]\n> Dessinez.\n> Puis coupez.") == "> [!important] Dessinez.\n> Puis coupez.")
+        #expect(AIMarkdown.normalize("> [!note] Déjà bien\n> suite") == "> [!note] Déjà bien\n> suite")
+        #expect(AIMarkdown.normalize("> [!note]\n\nTexte") == "> [!note]\n\nTexte")
+    }
+}

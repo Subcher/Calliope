@@ -20,4 +20,4 @@ Pour contexte, voici la séance complète dans laquelle s'inscrit cet extrait (n
 Organise ces idées en une séance d'arts plastiques en suivant exactement la structure décrite dans tes instructions (titres de niveau 1 et 2).
 - Conserve toutes mes idées, sans en perdre aucune.
 - Quand une rubrique n'est pas couverte par mes notes, propose un contenu court et réaliste, et termine la ligne par « (proposition) » pour que je sache que cela ne vient pas de moi.
-- Donne des durées réalistes pour une séance de 55 minutes, sauf si mes notes indiquent une autre durée.
+- Donne des durées réalistes pour une séance de 1 heure, installation et rangement compris, sauf si mes notes indiquent une autre durée.

@@ -53,9 +53,13 @@ public struct PromptBuilder: Sendable {
     /// template : les fichiers déjà personnalisés par l'enseignant en profitent aussi.
     public var context: SeanceContext?
 
-    public init(library: TemplateLibrary, context: SeanceContext? = nil, maxDocumentCharacters: Int = 16_000) {
+    /// Carnet de références de l'enseignant ; seules celles utiles à la demande sont envoyées.
+    public var references: [ArtReference]
+
+    public init(library: TemplateLibrary, context: SeanceContext? = nil, references: [ArtReference] = [], maxDocumentCharacters: Int = 16_000) {
         self.library = library
         self.context = context
+        self.references = references
         self.maxDocumentCharacters = maxDocumentCharacters
     }
 
@@ -84,26 +88,54 @@ public struct PromptBuilder: Sendable {
         if hasSelection {
             variables["document"] = truncate(document)
         }
-        return try build(templateID: action.templateID, variables: variables)
+        let prompt = try build(templateID: action.templateID, variables: variables)
+        // Reformuler ou raccourcir n'ajoute pas de référence.
+        let mentionedOnly = action == .reformuler || action == .raccourcir
+        return completed(prompt, text: document, mentionedOnly: mentionedOnly)
     }
 
     /// Prompt d'adaptation d'une séance maître à un groupe de niveau.
     public func buildAdaptation(master: String, groupName: String, groupDescription: String) throws -> PreparedPrompt {
-        var prompt = try build(templateID: Self.adaptationTemplateID, variables: [
+        let prompt = try build(templateID: Self.adaptationTemplateID, variables: [
             "seance_maitre": master.trimmingCharacters(in: .whitespacesAndNewlines),
             "groupe_nom": groupName.trimmingCharacters(in: .whitespacesAndNewlines),
             "groupe_description": groupDescription.trimmingCharacters(in: .whitespacesAndNewlines),
         ])
-        // Mise en forme propre à Calliope, à ne pas perdre en route.
+        return completed(prompt, text: master, mentionedOnly: true)
+    }
+
+    /// Ajoute au prompt système les règles de mise en forme et les références utiles. Comme pour la
+    /// séquence, les templates déjà personnalisés par l'enseignant en profitent aussi.
+    private func completed(_ prompt: PreparedPrompt, text: String, mentionedOnly: Bool) -> PreparedPrompt {
+        var prompt = prompt
+        let selected = ArtReferenceSelector.select(
+            from: references, text: text, sequenceNotion: context?.notion, mentionedOnly: mentionedOnly
+        )
+        if !selected.isEmpty { prompt.messages[0].content += "\n\n" + ArtReferenceSelector.promptText(selected) }
         prompt.messages[0].content += "\n\n" + Self.formattingRules
         return prompt
     }
 
+    /// Les éléments du menu « / », que l'IA place d'elle-même dans ses textes.
     static let formattingRules = """
-    Mise en forme : recopie sans les modifier les lignes d'image `![…](…)`. Tu peux garder et utiliser \
-    les encadrés (`> [!note]`, `> [!important]`, `> [!warning]`, `> [!tip]`), les cases à cocher \
-    (`- [ ]`) et les tableaux Markdown. Garde les balises `<span style="…">…</span>` autour des \
-    passages correspondants.
+    Mise en forme : tes textes s'affichent dans un éditeur qui connaît les éléments ci-dessous. \
+    Intègre-les naturellement, là où ils aident à lire ou à faire cours, sans tout encadrer. Les \
+    consignes de l'enseignant passent avant ces conseils.
+    - Consigne donnée aux élèves : `> [!important] Texte de la consigne`
+    - Matériel : `> [!tip] Texte`
+    - Point de vigilance ou sécurité : `> [!warning] Texte`
+    - Aide, définition, astuce : `> [!note] Texte`
+    - Suite d'un encadré : lignes suivantes commençant par `> `
+    - Choses à préparer ou critères à cocher : `- [ ] élément`
+    - Étapes dans l'ordre : `1. étape` ; énumération : `- élément`
+    - Déroulé avec durées, comparaison : tableau Markdown, avec des cases courtes
+    - Parole d'artiste ou texte cité : `> citation`
+    - Séparation entre deux parties : `***`
+    - Titres : `#`, `##` et `###` seulement
+    Écris ces éléments directement, sans bloc de code, sans HTML ni LaTeX. Un extrait court reste \
+    court : n'y ajoute un élément que s'il apporte quelque chose. Recopie sans les modifier les lignes \
+    d'image `![…](…)`, n'en invente pas, et garde les balises `<span style="…">…</span>` déjà présentes \
+    autour des passages correspondants.
     """
 
     func truncate(_ text: String) -> String {

@@ -85,7 +85,9 @@ final class AppModel {
 
     var llmModel: String { settings.effectiveLLMModel(for: system) }
 
-    var promptBuilder: PromptBuilder { PromptBuilder(library: templates, context: seanceContext) }
+    func promptBuilder(in store: ModelContext) -> PromptBuilder {
+        PromptBuilder(library: templates, context: seanceContext, references: ReferenceArtistique.notebook(in: store))
+    }
 
     /// Le modèle travaille déjà (assistant ou adaptation) : une demande à la fois.
     var isBusy: Bool { assistant.isRunning || adaptation.isRunning }
@@ -109,7 +111,7 @@ final class AppModel {
         templates.templates[action.templateID]?.title ?? action.defaultLabel
     }
 
-    func runAssistant(_ action: LLMAction) {
+    func runAssistant(_ action: LLMAction, in store: ModelContext) {
         let settings = self.settings
         let model = llmModel
         assistant.run(
@@ -117,7 +119,7 @@ final class AppModel {
             label: label(for: action),
             document: editor.text,
             selectedRange: editor.selectedRange,
-            builder: promptBuilder,
+            builder: promptBuilder(in: store),
             provider: provider,
             request: { prepared in
                 prepared.request(
@@ -146,13 +148,15 @@ final class AppModel {
             )
         }
         let provider = self.provider, templates = self.templates, model = llmModel, settings = self.settings
+        let references = ReferenceArtistique.notebook(in: store)
         adaptation.start(jobs, adapter: { context in
             VariantAdapter(
                 llm: provider, library: templates, model: model,
                 contextLength: settings.llmContextLength,
                 maxOutputTokens: settings.llmMaxOutputTokens,
                 thinking: settings.adaptationThinking ? settings.llmThinking : false,
-                context: context
+                context: context,
+                references: references
             )
         }, store: store)
     }

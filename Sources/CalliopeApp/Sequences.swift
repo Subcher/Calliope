@@ -15,7 +15,6 @@ struct SequenceForm: View {
     @State private var cycle: Int
     @State private var count = 4
 
-    private static let suggestions = ["Forme", "Espace", "Lumière", "Couleur", "Matière", "Geste", "Corps", "Support", "Outil", "Temps"]
 
     init(sequence: SequenceCours?, onSave: @escaping (_ notion: String, _ cycle: Int, _ count: Int) -> Void) {
         self.sequence = sequence
@@ -36,13 +35,13 @@ struct SequenceForm: View {
                 .pickerStyle(.radioGroup)
                 HStack {
                     TextField("Notion", text: $notion, prompt: Text("La lumière, l'espace…"))
-                    Menu("Idées") {
-                        ForEach(Self.suggestions, id: \.self) { idea in
-                            Button(idea) { notion = idea }
+                    Menu("Notions du programme") {
+                        ForEach(ArtNotion.allCases) { item in
+                            Button(item.title(forCycle: cycle)) { notion = item.title(forCycle: cycle) }
                         }
                     }
                     .fixedSize()
-                    .help("Quelques notions d'arts plastiques")
+                    .help("Les neuf notions du programme")
                 }
                 if sequence == nil {
                     Stepper(value: $count, in: 1...15) {

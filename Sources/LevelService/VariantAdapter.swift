@@ -66,11 +66,15 @@ public struct VariantAdapter: Sendable {
     public var thinking: Bool?
     /// Séquence de la séance à adapter.
     public var context: SeanceContext?
+    /// Carnet de l'enseignant : sert à expliquer les références déjà citées dans la séance.
+    public var references: [ArtReference]
 
     public init(
         llm: LLMProvider, library: TemplateLibrary, model: String, contextLength: Int? = 8192,
-        maxOutputTokens: Int? = nil, thinking: Bool? = nil, context: SeanceContext? = nil
+        maxOutputTokens: Int? = nil, thinking: Bool? = nil, context: SeanceContext? = nil,
+        references: [ArtReference] = []
     ) {
+        self.references = references
         self.maxOutputTokens = maxOutputTokens
         self.thinking = thinking
         self.context = context
@@ -119,7 +123,7 @@ public struct VariantAdapter: Sendable {
     }
 
     private func run(master: String, group: LevelGroupDescription, continuation: AsyncThrowingStream<AdaptationEvent, Error>.Continuation) async throws {
-        let prompt = try PromptBuilder(library: library, context: context).buildAdaptation(
+        let prompt = try PromptBuilder(library: library, context: context, references: references).buildAdaptation(
             master: master,
             groupName: group.name,
             groupDescription: group.description
@@ -142,7 +146,7 @@ public struct VariantAdapter: Sendable {
         }
         // Un flux interrompu se termine parfois sans erreur : ne pas enregistrer un texte incomplet.
         try Task.checkCancellation()
-        let content = Self.clean(output)
+        let content = AIMarkdown.normalize(output)
         guard !content.isEmpty else { throw LLMError.invalidResponse("le modèle n'a rien écrit. Réessayez, ou choisissez un autre modèle dans Réglages › Modèle") }
         continuation.yield(.finished(GeneratedVariant(
             groupID: group.id,
@@ -151,15 +155,5 @@ public struct VariantAdapter: Sendable {
             generatedFingerprint: ContentFingerprint(content),
             truncated: truncated
         )))
-    }
-
-    /// Retire le bloc de code dont certains modèles entourent toute leur réponse.
-    static func clean(_ output: String) -> String {
-        let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        var lines = text.components(separatedBy: "\n")
-        guard lines.count > 2, ["```", "```markdown", "```md"].contains(lines[0].lowercased()), lines.last == "```" else { return text }
-        lines.removeFirst()
-        lines.removeLast()
-        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var showAssistant = true
     @State private var showAdapt = false
     @State private var showGroups = false
+    @State private var showReferences = false
     @State private var form: FormRequest?
     @State private var deletingSequence: SequenceCours?
     @State private var exportMessage: String?
@@ -66,6 +67,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showGroups) { GroupSettingsSheet() }
+        .sheet(isPresented: $showReferences) { ReferencesSheet() }
         .focusedSceneValue(\.exportPDF, { exportPDF(wholeSequence: false) })
         .alert("Export en PDF", isPresented: Binding(get: { exportMessage != nil }, set: { if !$0 { exportMessage = nil } })) {
             Button("OK") {}
@@ -227,6 +229,10 @@ struct ContentView: View {
             Label("Assistant", systemImage: "sparkles")
         }
         .help("Afficher ou masquer l'assistant")
+        Button { showReferences = true } label: {
+            Label("Références", systemImage: "books.vertical")
+        }
+        .help("Références artistiques par notion, consultées par l'IA")
         Button { showGroups = true } label: {
             Label("Groupes de niveau", systemImage: "slider.horizontal.3")
         }
@@ -395,13 +401,9 @@ struct SeanceEditor: View {
         let adaptation = app.adaptation
         if adaptation.isAdapting(seance: seance.id, group: group.id) {
             let isCurrent = adaptation.current?.seanceID == seance.id && adaptation.current?.group.id == group.id
-            ScrollView {
-                Text(isCurrent && !adaptation.partialText.isEmpty ? adaptation.partialText : "L'adaptation apparaîtra ici.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(24)
-            }
-            .frame(maxHeight: .infinity)
+            MarkdownPreview(text: isCurrent && !adaptation.partialText.isEmpty ? AIMarkdown.normalize(adaptation.partialText) : "L'adaptation apparaîtra ici.")
+                .padding(.horizontal, 20)
+                .frame(maxHeight: .infinity)
         } else {
             ContentUnavailableView {
                 Label("Pas encore de version « \(group.name) »", systemImage: "person.2")

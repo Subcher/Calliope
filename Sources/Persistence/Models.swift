@@ -154,8 +154,41 @@ public final class Variante {
     }
 }
 
+/// Une référence artistique du carnet de l'enseignant, classée sous une notion.
+@Model
+public final class ReferenceArtistique {
+    public var id: UUID = UUID()
+    /// Valeur de `ArtNotion`.
+    public var notionID: String = ""
+    public var artist: String = ""
+    public var title: String = ""
+    public var date: String = ""
+    public var notes: String = ""
+    public var createdAt: Date = Date()
+
+    public init(notion: ArtNotion) {
+        self.id = UUID()
+        self.notionID = notion.rawValue
+        self.createdAt = Date()
+    }
+
+    public var notion: ArtNotion? { ArtNotion(rawValue: notionID) }
+
+    public var isEmpty: Bool {
+        (artist + title + date + notes).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Tout le carnet, sous une forme que l'on peut donner à l'IA.
+    public static func notebook(in context: ModelContext) -> [ArtReference] {
+        let descriptor = FetchDescriptor<ReferenceArtistique>(sortBy: [SortDescriptor(\.createdAt)])
+        return ((try? context.fetch(descriptor)) ?? []).compactMap { item in
+            item.notion.map { ArtReference(notion: $0, artist: item.artist, title: item.title, date: item.date, notes: item.notes) }
+        }
+    }
+}
+
 public enum CalliopeStore {
-    public static let schema = Schema([SequenceCours.self, Seance.self, GroupeNiveau.self, Variante.self])
+    public static let schema = Schema([SequenceCours.self, Seance.self, GroupeNiveau.self, Variante.self, ReferenceArtistique.self])
 
     /// Conteneur SwiftData stocké dans `~/Library/Application Support/Calliope/Calliope.store`.
     public static func makeContainer(paths: AppPaths = .standard, inMemory: Bool = false) throws -> ModelContainer {

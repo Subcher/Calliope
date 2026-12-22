@@ -291,7 +291,8 @@ struct TableLayout {
     static func attributed(_ cell: String, header: Bool) -> NSAttributedString {
         let result = NSMutableAttributedString()
         for segment in ColorMarkup.segments(in: cell) {
-            var text = segment.text
+            // Les modèles d'IA passent à la ligne dans une case avec <br>.
+            var text = segment.text.replacingOccurrences(of: "<br[ ]*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
             for marker in ["**", "__", "~~", "`"] { text = text.replacingOccurrences(of: marker, with: "") }
             let base = header ? headerFont : font
             var attributes: [NSAttributedString.Key: Any] = [

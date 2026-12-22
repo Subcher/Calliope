@@ -128,6 +128,13 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   qui ne change jamais. ⚠ sur un onglet : l'original a changé depuis. Une version retouchée à la main
   n'est remplacée que si vous le demandez. L'IA adapte sans réflexion préalable, bien plus vite ;
   Réglages › Modèle permet de la réactiver.
+- **Références artistiques** (bouton avec des livres) : un carnet d'œuvres et d'artistes classés selon
+  les neuf notions du programme (forme, espace, lumière, couleur, matière, geste, support, outil,
+  temps). À chaque demande, Calliope donne à l'IA les références liées à la notion de la séquence ou
+  au texte, et l'IA les cite si elles sont utiles. Pour adapter, reformuler ou raccourcir, seules les
+  références déjà citées dans la séance sont transmises.
+- L'IA place elle-même les éléments du menu « / » (encadrés, tableaux, tâches, citations…). Pour en
+  imposer ou en exclure, écrivez-le dans la consigne du groupe ou dans les prompts (Réglages › Prompts).
 - **Police** : sélectionnez du texte, puis choisissez une police dans la barre (ou menu **Format**).
   Seul ce passage change ; ⌘A pour toute la séance, tableaux compris. **OpenDyslexic**, dessinée pour
   les personnes dyslexiques, est fournie avec Calliope. La police d'un tableau se règle dans sa

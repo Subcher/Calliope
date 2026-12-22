@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import SwiftData
 import SwiftUI
 import Observation
 import AppLogic
@@ -36,7 +37,7 @@ final class AssistantModel {
 
     var isRunning: Bool { phase == .waiting || phase == .thinking || phase == .writing }
     var hasAnswer: Bool { !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    var trimmedAnswer: String { answer.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var trimmedAnswer: String { AIMarkdown.normalize(answer) }
 
     func run(
         action: LLMAction,
@@ -105,6 +106,7 @@ final class AssistantModel {
 /// Panneau de droite : actions en un clic et réponse du modèle.
 struct AssistantPanel: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.modelContext) private var context
 
     var body: some View {
         let assistant = app.assistant
@@ -119,12 +121,7 @@ struct AssistantPanel: View {
             actions(disabled: app.isBusy || !app.editor.isAttached)
             Divider()
             status(assistant)
-            ScrollView {
-                Text(assistant.answer.isEmpty ? " " : assistant.trimmedAnswer)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 4)
-            }
+            MarkdownPreview(text: assistant.trimmedAnswer)
             .frame(maxHeight: .infinity)
             if let notice = assistant.notice {
                 Text(notice).font(.callout).foregroundStyle(.orange)
@@ -149,7 +146,7 @@ struct AssistantPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(LLMAction.allCases) { action in
                 Button {
-                    app.runAssistant(action)
+                    app.runAssistant(action, in: context)
                 } label: {
                     Text(app.label(for: action)).frame(maxWidth: .infinity, alignment: .leading)
                 }
