@@ -94,7 +94,7 @@ struct SeanceEditor: View {
             }
             TextField("Titre de la séance", text: $seance.title)
                 .textFieldStyle(.plain)
-                .font(.title2.bold())
+                .font(EditorFont.swiftUIFont(size: 17, bold: true, choice: app.settings.editorFont))
                 .padding(.horizontal, 24)
                 .padding(.top, 16)
                 .padding(.bottom, 4)

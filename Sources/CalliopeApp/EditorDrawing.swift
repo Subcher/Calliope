@@ -64,6 +64,25 @@ final class CalliopeLayoutManager: NSLayoutManager {
         return rect.isNull ? .zero : rect.offsetBy(dx: origin.x, dy: origin.y)
     }
 
+    /// Hauteur occupée par le texte d'un bloc, sans les espaces autour des paragraphes (TextKit les
+    /// compte dans les lignes, sauf en haut du document), et ligne de base de la première ligne.
+    private func textExtent(_ characters: NSRange, origin: NSPoint) -> (top: CGFloat, bottom: CGFloat, firstBaseline: CGFloat)? {
+        guard let storage = textStorage else { return nil }
+        let ns = storage.string as NSString
+        func isLaidOut(_ index: Int) -> Bool {
+            storage.attribute(.markdownHidden, at: index, effectiveRange: nil) == nil && ns.character(at: index) != 0x0A
+        }
+        let indexes = characters.location..<NSMaxRange(characters)
+        guard let first = indexes.first(where: isLaidOut), let last = indexes.last(where: isLaidOut) else { return nil }
+        func baseline(_ index: Int) -> CGFloat {
+            let glyph = glyphIndexForCharacter(at: index)
+            return lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + location(forGlyphAt: glyph).y + origin.y
+        }
+        let font = MarkdownHighlighter.baseFont
+        let firstBaseline = baseline(first)
+        return (firstBaseline - font.ascender, baseline(last) - font.descender, firstBaseline)
+    }
+
     private func firstLineRect(_ characters: NSRange, origin: NSPoint) -> NSRect {
         let glyph = glyphIndexForCharacter(at: characters.location)
         return lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
@@ -73,16 +92,22 @@ final class CalliopeLayoutManager: NSLayoutManager {
         switch decoration.kind {
         case let .callout(kind):
             let rect = linesRect(characters, origin: origin)
-            let box = NSRect(x: rect.minX + padding, y: rect.minY + 3, width: rect.width - 2 * padding, height: rect.height - 6)
+            guard let text = textExtent(characters, origin: origin) else { return }
+            let top = text.top - CalloutStyle.padding
+            let box = NSRect(x: rect.minX + padding, y: top, width: rect.width - 2 * padding, height: text.bottom + CalloutStyle.padding - top)
             CalloutStyle.background(kind).setFill()
             NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6).fill()
             let icon = NSAttributedString(string: kind.emoji, attributes: [.font: NSFont.systemFont(ofSize: 15)])
-            icon.draw(at: NSPoint(x: box.minX + 10, y: box.minY + 7))
+            // Centré sur les lettres de la première ligne, quelle que soit la police.
+            let middle = text.firstBaseline - MarkdownHighlighter.baseFont.capHeight / 2
+            icon.draw(at: NSPoint(x: box.minX + 10, y: middle - icon.size().height / 2))
 
         case .quote:
             let rect = linesRect(characters, origin: origin)
-            NSColor.tertiaryLabelColor.setFill()
-            NSBezierPath(roundedRect: NSRect(x: rect.minX + padding, y: rect.minY + 1, width: 3, height: rect.height - 4), xRadius: 1.5, yRadius: 1.5).fill()
+            guard let text = textExtent(characters, origin: origin) else { return }
+            let bar = NSRect(x: rect.minX + padding, y: text.top - 3, width: QuoteStyle.barWidth, height: text.bottom - text.top + 6)
+            QuoteStyle.bar.setFill()
+            NSBezierPath(roundedRect: bar, xRadius: QuoteStyle.barWidth / 2, yRadius: QuoteStyle.barWidth / 2).fill()
 
         case let .checkbox(checked):
             let glyphs = glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
@@ -121,7 +146,20 @@ final class CalliopeLayoutManager: NSLayoutManager {
     }
 }
 
+/// Citation : barre grise, texte un peu plus clair que le texte normal.
+enum QuoteStyle {
+    static let indent: CGFloat = 20
+    static let barWidth: CGFloat = 5
+    static let bar = NSColor.systemGray
+    static let text = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 0.80, alpha: 1) : NSColor(white: 0.27, alpha: 1)
+    }
+}
+
 enum CalloutStyle {
+    /// Marge entre le texte et le bord de l'encadré, en haut et en bas.
+    static let padding: CGFloat = 9
+
     static func background(_ kind: CalloutKind) -> NSColor {
         let (light, dark): (String, String) = switch kind {
         case .note: ("#F1F1EF", "#2F2F2F")
@@ -179,8 +217,8 @@ struct TableLayout {
     let rowHeights: [CGFloat]
 
     static let padding: CGFloat = 6
-    static let font = NSFont.systemFont(ofSize: 13)
-    static let headerFont = NSFont.boldSystemFont(ofSize: 13)
+    static var font: NSFont { EditorFont.font(size: 13) }
+    static var headerFont: NSFont { EditorFont.font(size: 13, bold: true) }
 
     var width: CGFloat { columnWidths.reduce(0, +) }
     var height: CGFloat { rowHeights.reduce(0, +) }

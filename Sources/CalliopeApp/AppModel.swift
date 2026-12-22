@@ -41,6 +41,8 @@ final class AppModel {
         let system = SystemInfo.current
         let settings = paths.loadSettings()
         self.settings = settings
+        EditorFont.registerBundledFonts()
+        EditorFont.current = settings.editorFont
 
         // Recopie les templates par défaut manquants (sans écraser ceux modifiés par l'utilisateur).
         let templatesDirectory = settings.templatesDirectory ?? paths.defaultTemplatesDirectory
@@ -184,6 +186,10 @@ final class AppModel {
             try paths.save(settings)
         } catch {
             NSLog("Calliope : réglages non enregistrés : \(error.localizedDescription)")
+        }
+        if old.editorFont != settings.editorFont {
+            EditorFont.current = settings.editorFont
+            editor.fontDidChange()
         }
         if old.ollamaBaseURL != settings.ollamaBaseURL || old.llmKeepAlive != settings.llmKeepAlive {
             provider = OllamaProvider(baseURL: settings.ollamaBaseURL, keepAlive: settings.llmKeepAlive)

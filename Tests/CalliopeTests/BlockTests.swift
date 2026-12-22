@@ -191,3 +191,21 @@ struct AtomicBlockTests {
         #expect(AtomicBlocks.action(replacing: NSRange(location: 0, length: 3), with: "", in: text, blocks: blocks) == .proceed)
     }
 }
+
+@Suite("Citations et blocs vides")
+struct EmptyBlockTests {
+    @Test func emptyBlocksKeepOneCharacter() {
+        func anchors(_ text: String) -> [NSRange] { MarkdownStyle.emptyLineAnchors(MarkdownStyle.spans(in: text)) }
+        #expect(anchors("> [!note] ") == [NSRange(location: 9, length: 1)])
+        #expect(anchors("a\n> ") == [NSRange(location: 3, length: 1)])
+        #expect(anchors("## ") == [NSRange(location: 2, length: 1)])
+        #expect(anchors("> [!note] texte\n> ") == [NSRange(location: 17, length: 1)])
+        #expect(anchors("> texte\n- [ ] \n- ").isEmpty)
+    }
+
+    @Test func neighbouringQuoteLinesShareOneBar() {
+        func groups(_ text: String) -> [NSRange] { MarkdownStyle.quoteGroups(MarkdownStyle.spans(in: text)) }
+        #expect(groups("> un\n> **deux**\n\n> trois") == [NSRange(location: 0, length: 15), NSRange(location: 17, length: 7)])
+        #expect(groups("> [!note] encadré").isEmpty)
+    }
+}

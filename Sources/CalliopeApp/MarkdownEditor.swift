@@ -118,6 +118,13 @@ final class EditorProxy {
         textView.setSelectedRange(NSRange(location: plan.insertAt + (text as NSString).length, length: 0))
     }
 
+    /// Nouvelle police choisie : on refait la mise en forme (le texte ne change pas).
+    func fontDidChange() {
+        guard let textView, !textView.hasMarkedText() else { return }
+        MarkdownHighlighter.apply(to: textView)
+        revision += 1
+    }
+
     func focus() {
         guard let textView else { return }
         textView.window?.makeFirstResponder(textView)
@@ -666,7 +673,10 @@ struct MarkdownEditor: NSViewRepresentable {
                     newProperties[index] = .null
                     changed = true
                 } else if storage.attribute(.markdownBullet, at: character, effectiveRange: nil) != nil {
-                    newGlyphs[index] = MarkdownHighlighter.bulletGlyph(for: font)
+                    // Police sans « • » : le tiret reste affiché.
+                    let bullet = MarkdownHighlighter.bulletGlyph(for: font)
+                    guard bullet != 0 else { continue }
+                    newGlyphs[index] = bullet
                     changed = true
                 }
             }
@@ -700,7 +710,7 @@ extension NSAttributedString.Key {
 
 /// Mise en forme du Markdown : titres, gras, italique, citations, listes, liens, code.
 enum MarkdownHighlighter {
-    static let baseFont = NSFont.systemFont(ofSize: 14)
+    static var baseFont: NSFont { EditorFont.font(size: 14) }
     private static let headingSizes: [CGFloat] = [22, 19, 17, 15, 14, 14]
 
     static var baseAttributes: [NSAttributedString.Key: Any] {
@@ -728,15 +738,15 @@ enum MarkdownHighlighter {
         for span in spans {
             switch span.kind {
             case let .heading(level):
-                let font = NSFont.boldSystemFont(ofSize: headingSizes[level - 1])
+                let font = EditorFont.font(size: headingSizes[level - 1], bold: true)
                 let line = NSUnionRange(span.markers[0], span.content)
                 storage.addAttribute(.font, value: font, range: line)
                 storage.addAttribute(.paragraphStyle, value: paragraphStyle(spacingBefore: level <= 2 ? 10 : 6), range: line)
             case .quote:
-                storage.addAttribute(.calliopeDecoration, value: BlockDecoration(.quote), range: NSUnionRange(span.markers[0], span.content))
-                storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.content)
-                storage.addAttribute(.paragraphStyle, value: paragraphStyle(indent: 16), range: NSUnionRange(span.markers[0], span.content))
-                addTrait(.italic, to: span.content, in: storage)
+                // Marges et barre : voir `styleQuotes`.
+                storage.addAttribute(.foregroundColor, value: QuoteStyle.text, range: span.content)
+                // L'italique gêne la lecture des personnes dyslexiques : pas avec leur police.
+                if EditorFont.current != EditorFont.dyslexic { addTrait(.italic, to: span.content, in: storage) }
             case let .todo(checked):
                 if checked {
                     storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.content)
@@ -774,6 +784,14 @@ enum MarkdownHighlighter {
         for marker in MarkdownStyle.hiddenMarkers(spans) {
             storage.addAttribute(.markdownHidden, value: true, range: marker)
         }
+        // Bloc vide : un caractère du marqueur reste mis en page, invisible et sans largeur, pour que
+        // la ligne ait sa hauteur normale et le curseur sa place.
+        for anchor in MarkdownStyle.emptyLineAnchors(spans) {
+            let font = storage.attribute(.font, at: anchor.location, effectiveRange: nil) as? NSFont ?? baseFont
+            let width = ((text as NSString).substring(with: anchor) as NSString).size(withAttributes: [.font: font]).width
+            storage.removeAttribute(.markdownHidden, range: anchor)
+            storage.addAttributes([.foregroundColor: NSColor.clear, .kern: -width], range: anchor)
+        }
         // Tâches : « [ ] » reste à sa place (invisible), la case est dessinée par-dessus.
         let ns = text as NSString
         for span in spans {
@@ -786,6 +804,7 @@ enum MarkdownHighlighter {
             storage.addAttribute(.foregroundColor, value: NSColor.clear, range: visible)
             storage.addAttribute(.calliopeDecoration, value: BlockDecoration(.checkbox(checked: checked)), range: box)
         }
+        styleQuotes(MarkdownStyle.quoteGroups(spans), storage: storage)
         styleBlocks(MarkdownStyle.blocks(in: text), in: textView, storage: storage)
         storage.endEditing()
 
@@ -795,6 +814,26 @@ enum MarkdownHighlighter {
             layoutManager.invalidateLayout(forCharacterRange: whole, actualCharacterRange: nil)
         }
         textView.typingAttributes = baseAttributes
+        // Les fonds et les barres débordent un peu de leurs lignes.
+        textView.needsDisplay = true
+    }
+
+    /// Citations : retrait et barre verticale continue, même sur plusieurs lignes.
+    private static func styleQuotes(_ groups: [NSRange], storage: NSTextStorage) {
+        let ns = storage.string as NSString
+        for group in groups {
+            let lines = ns.lines(in: group)
+            for (index, line) in lines.enumerated() {
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.lineSpacing = 3
+                paragraph.firstLineHeadIndent = QuoteStyle.indent
+                paragraph.headIndent = QuoteStyle.indent
+                paragraph.paragraphSpacingBefore = index == 0 ? 8 : 0
+                paragraph.paragraphSpacing = index == lines.count - 1 ? 10 : 3
+                storage.addAttribute(.paragraphStyle, value: paragraph, range: line)
+            }
+            storage.addAttribute(.calliopeDecoration, value: BlockDecoration(.quote), range: group)
+        }
     }
 
     /// Encadrés (fond coloré), tableaux, images et séparateurs (dessinés à la place du texte).
@@ -815,8 +854,8 @@ enum MarkdownHighlighter {
                     paragraph.firstLineHeadIndent = 38
                     paragraph.headIndent = 38
                     paragraph.tailIndent = -12
-                    paragraph.paragraphSpacingBefore = index == 0 ? 10 : 0
-                    paragraph.paragraphSpacing = index == lines.count - 1 ? 12 : 2
+                    paragraph.paragraphSpacingBefore = index == 0 ? CalloutStyle.padding + 6 : 0
+                    paragraph.paragraphSpacing = index == lines.count - 1 ? CalloutStyle.padding + 6 : 2
                     storage.addAttribute(.paragraphStyle, value: paragraph, range: line)
                 }
                 storage.addAttribute(.calliopeDecoration, value: BlockDecoration(.callout(kind)), range: block.range)
@@ -874,10 +913,7 @@ enum MarkdownHighlighter {
     private static func addTrait(_ trait: NSFontDescriptor.SymbolicTraits, to range: NSRange, in storage: NSTextStorage) {
         storage.enumerateAttribute(.font, in: range, options: []) { value, subrange, _ in
             let font = (value as? NSFont) ?? baseFont
-            let descriptor = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(trait))
-            if let styled = NSFont(descriptor: descriptor, size: font.pointSize) {
-                storage.addAttribute(.font, value: styled, range: subrange)
-            }
+            storage.addAttribute(.font, value: EditorFont.adding(trait, to: font), range: subrange)
         }
     }
 

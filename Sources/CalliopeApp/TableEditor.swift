@@ -47,6 +47,7 @@ struct TableEditorView: View {
                         }
                     }
                 }
+                .font(EditorFont.swiftUIFont(size: 13, choice: EditorFont.current))
                 .padding(4)
             }
             .frame(minHeight: 160, maxHeight: 420)

@@ -45,6 +45,10 @@ struct CalliopeApp: App {
                 formatButton("Titre 3", key: "3", modifiers: [.command, .option]) { $0.setBlock(.heading3) }
                 formatButton("Liste à puces", key: "5", modifiers: [.command, .option]) { $0.setBlock(.bullet) }
                 formatButton("Liste numérotée", key: "6", modifiers: [.command, .option]) { $0.setBlock(.numbered) }
+                Divider()
+                Picker("Police", selection: fontSelection) {
+                    ForEach(EditorFont.suggestions) { Text($0.title).tag($0.id) }
+                }
             }
             CommandMenu("Dictée") {
                 Button("Dicter / arrêter") { model.dictation.toggle() }
@@ -56,6 +60,10 @@ struct CalliopeApp: App {
             SettingsView()
                 .environment(model)
         }
+    }
+
+    private var fontSelection: Binding<String> {
+        Binding(get: { model.settings.editorFont }, set: { model.settings.editorFont = $0 })
     }
 
     /// Commande du menu Format (mêmes raccourcis que Notion) : seulement si l'éditeur a le curseur,

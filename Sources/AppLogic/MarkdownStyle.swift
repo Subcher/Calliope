@@ -62,6 +62,34 @@ public enum MarkdownStyle {
         spans.flatMap(\.markers)
     }
 
+    /// Titres, citations et encadrés encore vides : le dernier caractère du marqueur garde un glyphe
+    /// (invisible), sinon la ligne n'a rien à mettre en page et s'écrase.
+    public static func emptyLineAnchors(_ spans: [MarkdownSpan]) -> [NSRange] {
+        spans.compactMap { span in
+            switch span.kind {
+            case .heading, .quote, .callout: break
+            default: return nil
+            }
+            guard span.content.length == 0, let marker = span.markers.first, marker.length > 0 else { return nil }
+            return NSRange(location: NSMaxRange(marker) - 1, length: 1)
+        }
+    }
+
+    /// Les citations, lignes voisines réunies (une seule barre verticale), sans la fin de ligne finale.
+    public static func quoteGroups(_ spans: [MarkdownSpan]) -> [NSRange] {
+        var groups: [NSRange] = []
+        for span in spans where span.kind == .quote {
+            guard let marker = span.markers.first else { continue }
+            let line = NSUnionRange(marker, span.content)
+            if let last = groups.last, line.location <= NSMaxRange(last) + 1 {
+                groups[groups.count - 1] = NSUnionRange(last, line)
+            } else {
+                groups.append(line)
+            }
+        }
+        return groups
+    }
+
     // MARK: Analyse d'une ligne
 
     private static func calloutLineSpans(_ ns: NSString, line: NSRange, kind: CalloutKind) -> [MarkdownSpan] {

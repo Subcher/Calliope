@@ -39,6 +39,7 @@ struct CoreTests {
         #expect(try JSONDecoder().decode(AppSettings.self, from: data) == settings)
 
         let partial = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"llmModel":"x"}"#.utf8))
+        #expect(partial.editorFont == "system")
         #expect(partial.llmModel == "x")
         #expect(partial.whisperLanguage == "fr")
         #expect(partial.whisperVocabulary.contains("linogravure"))

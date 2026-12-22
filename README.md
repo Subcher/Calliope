@@ -113,6 +113,10 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
     ⌫ juste après une image (ou un tableau) la sélectionne ; un second ⌫ la supprime.
 - Retour dans une liste continue la liste (puce, numéro suivant, nouvelle tâche, ligne d'encadré) ;
   Retour sur un élément vide termine la liste.
+- **Police** : menu **Format › Police**, ou Réglages (⌘,) › Éditeur pour voir un aperçu et toutes
+  les polices du Mac. **OpenDyslexic**, dessinée pour les personnes dyslexiques, est fournie avec
+  Calliope (rien à installer). Le choix vaut pour toutes les séances et ne change que l'affichage :
+  le Markdown ne contient pas de police.
 - **Assistant** (panneau de droite, bouton ✨) : chaque action porte sur la sélection, ou sur
   toute la séance s'il n'y en a pas. La réponse arrive au fil de l'eau ; avec gemma4, le modèle
   réfléchit d'abord (1 à 2 minutes, affiché). Ensuite : « Insérer dans le document » (après la
@@ -242,6 +246,7 @@ Sources/
   CalliopeApp/    Application SwiftUI
   CalliopeBench/  Outil de benchmark du jalon J0
 Templates/        Prompts par défaut (Markdown modifiable)
+Fonts/            Police OpenDyslexic (licence SIL OFL 1.1, voir OFL-OpenDyslexic.txt)
 Tests/            Tests unitaires (Swift Testing)
 Support/          Info.plist et entitlements de l'app
 Scripts/          make-app.sh

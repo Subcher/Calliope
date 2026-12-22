@@ -43,6 +43,8 @@ cp "$BIN_DIR/Calliope" "$APP/Contents/MacOS/Calliope"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 # Templates par défaut, recopiés dans ~/Library/Application Support/Calliope/Templates au lancement.
 cp -R Templates "$APP/Contents/Resources/Templates"
+# Polices livrées avec Calliope (OpenDyslexic, licence SIL OFL).
+cp -R Fonts "$APP/Contents/Resources/Fonts"
 # Ressources éventuelles produites par SwiftPM pour les dépendances.
 for bundle in "$BIN_DIR"/*.bundle; do
   [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
