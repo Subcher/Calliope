@@ -15,7 +15,6 @@ struct SequenceForm: View {
     @State private var cycle: Int
     @State private var count = 4
 
-
     init(sequence: SequenceCours?, onSave: @escaping (_ notion: String, _ cycle: Int, _ count: Int) -> Void) {
         self.sequence = sequence
         self.onSave = onSave
@@ -33,15 +32,15 @@ struct SequenceForm: View {
                     }
                 }
                 .pickerStyle(.radioGroup)
-                HStack {
-                    TextField("Notion", text: $notion, prompt: Text("La lumière, l'espace…"))
-                    Menu("Notions du programme") {
-                        ForEach(ArtNotion.allCases) { item in
-                            Button(item.title(forCycle: cycle)) { notion = item.title(forCycle: cycle) }
-                        }
-                    }
-                    .fixedSize()
-                    .help("Les neuf notions du programme")
+                .onChange(of: cycle) { old, new in
+                    // « Geste » au cycle 4, « Corps » au cycle 3.
+                    if notion == ArtNotion.geste.title(forCycle: old) { notion = ArtNotion.geste.title(forCycle: new) }
+                }
+                Picker("Notion", selection: $notion) {
+                    if notion.isEmpty { Text("Choisir…").tag("") }
+                    // Une séquence d'avant garde sa notion écrite à la main.
+                    if let custom { Text(custom).tag(custom) }
+                    ForEach(titles, id: \.self) { Text($0).tag($0) }
                 }
                 if sequence == nil {
                     Stepper(value: $count, in: 1...15) {
@@ -53,11 +52,11 @@ struct SequenceForm: View {
                 Spacer()
                 Button("Annuler") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(sequence == nil ? "Créer" : "Enregistrer") {
-                    onSave(trimmedNotion, cycle, count)
+                    onSave(notion, cycle, count)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(trimmedNotion.isEmpty)
+                .disabled(notion.isEmpty)
             }
         }
         .padding(24)
@@ -65,7 +64,15 @@ struct SequenceForm: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var trimmedNotion: String { notion.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Les neuf notions du programme.
+    private var titles: [String] { ArtNotion.allCases.map { $0.title(forCycle: cycle) } }
+
+    private var custom: String? {
+        guard let current = sequence?.notion, !current.isEmpty,
+              !ArtNotion.allCases.contains(where: { [$0.title(forCycle: 3), $0.title(forCycle: 4)].contains(current) })
+        else { return nil }
+        return current
+    }
 }
 
 /// Page affichée quand on clique sur la séquence elle-même : ses séances.

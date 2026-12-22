@@ -122,6 +122,7 @@ final class AppModel {
             label: label(for: action),
             document: editor.text,
             selectedRange: editor.selectedRange,
+            instruction: assistant.instruction,
             builder: promptBuilder(in: store),
             provider: provider,
             request: { prepared in

@@ -63,6 +63,17 @@ struct PromptBuilderTests {
         #expect(request.temperature == 0.8)
     }
 
+    @Test func teacherRequestIsAdded() throws {
+        let with = try builder.build(action: .structurer, selection: nil, document: "Collage", instruction: " Travail en groupe \n").messages[1].content
+        #expect(with.contains("Collage"))
+        #expect(with.hasSuffix("<<<\nTravail en groupe\n>>>"))
+        let without = try builder.build(action: .structurer, selection: nil, document: "Collage", instruction: "  ").messages[1].content
+        #expect(!without.contains("Demande de l'enseignant"))
+        // Séance vide : la demande suffit.
+        let empty = try builder.build(action: .structurer, selection: nil, document: "", instruction: "Une séance sur l'ombre").messages[1].content
+        #expect(empty.contains("aucune note"))
+    }
+
     @Test func missingTemplateIsReported() {
         let empty = PromptBuilder(library: TemplateLibrary())
         #expect(throws: TemplateError.notFound(id: "systeme")) {

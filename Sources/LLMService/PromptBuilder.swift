@@ -77,7 +77,8 @@ public struct PromptBuilder: Sendable {
     /// - Parameters:
     ///   - selection: texte sélectionné (vide ou `nil` = l'action porte sur tout le document).
     ///   - document: document complet.
-    public func build(action: LLMAction, selection: String?, document: String) throws -> PreparedPrompt {
+    ///   - instruction: demande de l'enseignant pour cette fois (facultative).
+    public func build(action: LLMAction, selection: String?, document: String, instruction: String = "") throws -> PreparedPrompt {
         let trimmedSelection = selection?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let hasSelection = !trimmedSelection.isEmpty
         var variables: [String: String] = [
@@ -88,10 +89,25 @@ public struct PromptBuilder: Sendable {
         if hasSelection {
             variables["document"] = truncate(document)
         }
-        let prompt = try build(templateID: action.templateID, variables: variables)
-        // Reformuler ou raccourcir n'ajoute pas de référence.
-        let mentionedOnly = action == .reformuler || action == .raccourcir
-        return completed(prompt, text: document, mentionedOnly: mentionedOnly)
+        let instruction = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !instruction.isEmpty, variables["texte"]?.isEmpty == true {
+            variables["texte"] = "(aucune note pour l'instant : pars de la demande de l'enseignant)"
+        }
+        var prompt = try build(templateID: action.templateID, variables: variables)
+        // Pas une variable de template : les fichiers déjà personnalisés en profitent aussi.
+        if !instruction.isEmpty {
+            prompt.messages[1].content += """
+            \n
+            Demande de l'enseignant pour cette tâche. Elle passe avant toutes les autres consignes :
+
+            <<<
+            \(instruction)
+            >>>
+            """
+        }
+        // Reformuler ou raccourcir n'ajoute pas de référence, sauf si l'enseignant en demande une.
+        let mentionedOnly = instruction.isEmpty && (action == .reformuler || action == .raccourcir)
+        return completed(prompt, text: document + "\n" + instruction, mentionedOnly: mentionedOnly)
     }
 
     /// Prompt d'adaptation d'une séance maître à un groupe de niveau.

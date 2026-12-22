@@ -113,7 +113,7 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
     ⌫ juste après une image (ou un tableau) la sélectionne ; un second ⌫ la supprime.
 - Retour dans une liste continue la liste (puce, numéro suivant, nouvelle tâche, ligne d'encadré) ;
   Retour sur un élément vide termine la liste.
-- **Séquences et séances** : ⌘N ouvre une fenêtre pour choisir le cycle (3 ou 4), la notion et le
+- **Séquences et séances** : ⌘N ouvre une fenêtre pour choisir le cycle (3 ou 4), une des neuf notions du programme et le
   nombre de séances. La barre latérale montre une séquence par notion ; en la dépliant, une page par
   séance de 1 heure. Glissez une séance pour changer l'ordre. Clic droit : ajouter une séance,
   modifier ou supprimer la séquence, déplacer une séance dans une autre séquence. L'IA connaît le
@@ -156,8 +156,9 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   groupe), pour la séance ou toute la séquence, avec les polices, couleurs, tableaux et images. Le nom
   du groupe est dans le nom du fichier, pas sur la feuille.
 - **Assistant** (panneau de droite, bouton ✨) : chaque action porte sur la sélection, ou sur
-  toute la séance s'il n'y en a pas. La réponse arrive au fil de l'eau ; avec gemma4, le modèle
-  réfléchit d'abord (1 à 2 minutes, affiché). Ensuite : « Insérer dans le document » (après la
+  toute la séance s'il n'y en a pas. « Votre demande » (facultative) est prise en compte par l'action
+  lancée ensuite, et suffit pour partir d'une séance vide. La réponse s'affiche une fois terminée ;
+  avec gemma4, le modèle réfléchit d'abord (1 à 2 minutes, affiché). Ensuite : « Insérer dans le document » (après la
   sélection ou au curseur), « Remplacer la sélection » (seulement si le passage d'origine n'a pas
   été modifié entre-temps) ou « Copier ».
 - **Dictée** : un appui pour lancer, un appui pour arrêter. Échap annule.

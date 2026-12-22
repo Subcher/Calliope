@@ -32,6 +32,8 @@ final class AssistantModel {
     private(set) var selection: SelectionSnapshot?
     /// Message ponctuel (ex. remplacement impossible).
     var notice: String?
+    /// Demande de l'enseignant, ajoutée à la prochaine tâche lancée. Conservée pour pouvoir recommencer.
+    var instruction = ""
 
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -44,6 +46,7 @@ final class AssistantModel {
         label: String,
         document: String,
         selectedRange: NSRange,
+        instruction: String,
         builder: PromptBuilder,
         provider: any LLMProvider,
         request makeRequest: (PreparedPrompt) -> LLMRequest
@@ -56,13 +59,13 @@ final class AssistantModel {
         selection = SelectionSnapshot(document: document, range: selectedRange)
 
         let source = selection?.text ?? document
-        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            phase = .failed("La séance est vide : écrivez ou dictez quelques notes d'abord.")
+        guard !(source + instruction).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            phase = .failed("La séance est vide : écrivez quelques notes, ou une demande ci-dessous.")
             return
         }
         let request: LLMRequest
         do {
-            let prepared = try builder.build(action: action, selection: selection?.text, document: document)
+            let prepared = try builder.build(action: action, selection: selection?.text, document: document, instruction: instruction)
             request = makeRequest(prepared)
         } catch {
             phase = .failed(error.localizedDescription)
@@ -121,8 +124,12 @@ struct AssistantPanel: View {
             actions(disabled: app.isBusy || !app.editor.isAttached)
             Divider()
             status(assistant)
-            MarkdownPreview(text: assistant.trimmedAnswer)
-            .frame(maxHeight: .infinity)
+            requestBox(assistant)
+            // La réponse n'apparaît qu'une fois terminée, pour la relire avant de l'insérer.
+            if assistant.hasAnswer && !assistant.isRunning {
+                MarkdownPreview(text: assistant.trimmedAnswer)
+                    .frame(maxHeight: .infinity)
+            }
             if let notice = assistant.notice {
                 Text(notice).font(.callout).foregroundStyle(.orange)
             }
@@ -156,11 +163,43 @@ struct AssistantPanel: View {
         }
     }
 
+    /// Demande libre, prise en compte par la prochaine action. Grande tant qu'il n'y a pas de réponse à lire.
+    private func requestBox(_ assistant: AssistantModel) -> some View {
+        @Bindable var assistant = assistant
+        let showsAnswer = assistant.hasAnswer && !assistant.isRunning
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Votre demande (facultative)").font(.subheadline)
+                Spacer()
+                if !assistant.instruction.isEmpty {
+                    Button("Effacer") { assistant.instruction = "" }
+                        .controlSize(.small)
+                        .help("Vider la demande")
+                }
+            }
+            TextEditor(text: $assistant.instruction)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(alignment: .topLeading) {
+                    if assistant.instruction.isEmpty {
+                        Text("Par exemple : ajoute un travail en groupe, prévois du matériel simple…")
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                    }
+                }
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.15)))
+                .frame(minHeight: 70, maxHeight: showsAnswer ? 90 : .infinity)
+        }
+    }
+
     @ViewBuilder
     private func status(_ assistant: AssistantModel) -> some View {
         switch assistant.phase {
         case .idle:
-            Text("Choisissez une action. Elle porte sur la sélection, ou sur toute la séance s'il n'y en a pas.")
+            Text("Écrivez une demande si vous le voulez, puis cliquez sur une action ci-dessus.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         case .waiting, .thinking, .writing:
