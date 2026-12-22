@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 /// Position des petites fenêtres flottantes (origine en bas à gauche, comme AppKit).
