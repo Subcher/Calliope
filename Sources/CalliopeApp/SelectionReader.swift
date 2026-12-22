@@ -32,6 +32,17 @@ enum SelectionReader {
         return readField(focused, app: app) ?? readWebPage(focused, app: app)
     }
 
+    /// Champ de texte où se trouve le curseur : son contenu et le passage sélectionné.
+    static func focusedField(in app: NSRunningApplication) -> (text: String, selected: String)? {
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 0.5)
+        guard let field = element(root, kAXFocusedUIElementAttribute),
+              let role = string(field, kAXRoleAttribute), [kAXTextAreaRole, kAXTextFieldRole].contains(role),
+              string(field, kAXSubroleAttribute) != kAXSecureTextFieldSubrole
+        else { return nil }
+        return (string(field, kAXValueAttribute) ?? "", string(field, kAXSelectedTextAttribute) ?? "")
+    }
+
     /// Accessibilité, sinon ⌘C (le presse-papiers est remis comme avant).
     static func readOrCopy(from app: NSRunningApplication) async -> CapturedSelection? {
         if let selection = read(from: app) { return selection }
@@ -204,7 +215,7 @@ final class SelectionWatcher {
     }
 
     /// Safari, et les sites ajoutés au Dock depuis Safari.
-    private static func isSafari(_ app: NSRunningApplication) -> Bool {
+    static func isSafari(_ app: NSRunningApplication) -> Bool {
         app.bundleIdentifier?.hasPrefix("com.apple.Safari") ?? false
     }
 }

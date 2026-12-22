@@ -109,7 +109,7 @@ struct RemarksView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Écrivez ou collez vos remarques habituelles, une par ligne. L'IA s'inspire de leur ton et de leur vocabulaire, surtout de celles qui ressemblent à la remarque à reformuler.")
+            Text("Écrivez ou collez vos remarques habituelles, une par ligne. L'IA s'inspire de leur ton et de leur vocabulaire, surtout de celles qui ressemblent à la remarque à reformuler. Pour l'appréciation de la classe, elle lit les catégories dont le nom contient « classe ».")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 12) {

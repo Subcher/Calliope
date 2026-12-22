@@ -41,6 +41,28 @@ public enum ReportRemarks {
         return PreparedPrompt(messages: [.user(try template.render(variables))], temperature: template.temperature)
     }
 
+    public static let classTemplateID = "appreciation-classe"
+
+    /// Appréciation de la classe à partir des remarques des élèves (sans leurs noms).
+    /// Les modèles viennent des catégories dont le nom contient « classe ».
+    public static func classPrompt(
+        library: TemplateLibrary, students: [String], instruction: String, remarks: [ReportRemark], maxCharacters: Int = 14_000
+    ) throws -> PreparedPrompt {
+        let template = try library.template(classTemplateID)
+        // Au-delà de la limite, on raccourcit chaque remarque plutôt que d'oublier des élèves.
+        let total = students.reduce(0) { $0 + $1.count }
+        let share = total > maxCharacters ? maxCharacters / max(students.count, 1) : Int.max
+        var variables = [
+            "nombre": String(students.count),
+            "remarques": students.map { "- " + $0.prefix(share) }.joined(separator: "\n"),
+        ]
+        let instruction = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !instruction.isEmpty { variables["consigne"] = instruction }
+        let examples = remarks.filter { $0.category.localizedCaseInsensitiveContains("classe") }.prefix(12)
+        if !examples.isEmpty { variables["exemples"] = examples.map { "- " + $0.text }.joined(separator: "\n") }
+        return PreparedPrompt(messages: [.user(try template.render(variables))], temperature: template.temperature)
+    }
+
     /// Les remarques qui parlent de la même chose d'abord, puis quelques-unes de chaque catégorie
     /// pour le ton. Une longue liste entière ralentirait un modèle local.
     static func select(from remarks: [ReportRemark], for query: String, maxCount: Int = 20, maxCharacters: Int = 2500) -> [ReportRemark] {

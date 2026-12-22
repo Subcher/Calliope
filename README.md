@@ -140,6 +140,10 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   - Calliope ne remplace que si la même remarque est encore sélectionnée. Sinon, il copie le texte.
   - **Mes remarques** (aussi dans la barre d'outils) : vos remarques habituelles par catégorie, une par
     ligne. L'IA s'inspire surtout de celles qui ressemblent à la remarque.
+  - **Appréciation de la classe** (menu de la bulle) : Calliope lit les remarques des élèves sur la page
+    affichée dans Safari et les montre dans une liste à vérifier. L'IA rédige l'appréciation ; cliquez
+    dans la case de la classe, puis « Insérer ». S'il manque des élèves, faites défiler la page et
+    cliquez sur « Relire la page ». Si la page est illisible, copiez les remarques puis « Coller ».
   - L'autorisation « Accessibilité » est nécessaire. Tout se passe sur le Mac ; ni la remarque ni la
     proposition ne sont enregistrées. Réglages › Bulletins permet de masquer la bulle ou le bouton.
 - L'IA place elle-même les éléments du menu « / » (encadrés, tableaux, tâches, citations…). Pour en

@@ -146,7 +146,7 @@ private struct BulletinSettings: View {
                     }
                 }
             } footer: {
-                Text("Calliope lit seulement le texte que vous sélectionnez, jamais les mots de passe. Il est reformulé par votre modèle local et n'est pas enregistré.")
+                Text("Calliope lit le texte que vous sélectionnez et, si vous demandez l'appréciation de la classe, la page affichée ; jamais les mots de passe. Tout est traité par votre modèle local et rien n'est enregistré.")
             }
             Section {
                 Button("Ouvrir mes remarques…") { app.bulletins.showRemarks() }

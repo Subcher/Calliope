@@ -93,7 +93,7 @@ final class AppModel {
     }
 
     /// Le modèle travaille déjà (assistant, adaptation ou bulletin) : une demande à la fois.
-    var isBusy: Bool { assistant.isRunning || adaptation.isRunning || bulletins.rewriter.isRunning }
+    var isBusy: Bool { assistant.isRunning || adaptation.isRunning || bulletins.isWriting }
 
     func refreshModels() async {
         do {

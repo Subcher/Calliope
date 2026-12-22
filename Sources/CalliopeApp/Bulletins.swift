@@ -15,6 +15,8 @@ import Persistence
 @MainActor
 final class BulletinAssistant: NSObject {
     let rewriter = RemarkRewriter()
+    let classRemark = ClassRemarkModel()
+    var isWriting: Bool { rewriter.isRunning || classRemark.writer.isRunning }
 
     private weak var app: AppModel?
     private var container: ModelContainer?
@@ -23,6 +25,7 @@ final class BulletinAssistant: NSObject {
     private var selectionButton: NSPanel?
     private var rewritePanel: NSPanel?
     private var remarksPanel: NSPanel?
+    private var classPanel: NSPanel?
     /// Sélection à laquelle se rapporte le bouton affiché.
     private var offered: CapturedSelection?
     /// Texte en cours de reformulation.
@@ -109,6 +112,7 @@ final class BulletinAssistant: NSObject {
             menu.addItem(item)
         }
         add("Reformuler la sélection", "sparkles", #selector(rewriteFromMenu))
+        add("Appréciation de la classe…", "person.3", #selector(openClassRemark))
         add("Mes remarques…", "text.bubble", #selector(showRemarks))
         add(app?.dictation.phase == .listening ? "Arrêter la dictée" : "Dicter", "mic", #selector(toggleDictation))
         menu.addItem(.separator())
@@ -200,19 +204,24 @@ final class BulletinAssistant: NSObject {
     }
 
     private func generate() {
+        guard rewriter.canGenerate else { return }
+        write(with: rewriter) { [rewriter] library, remarks in
+            try ReportRemarks.prompt(library: library, text: rewriter.original, instruction: rewriter.instruction, remarks: remarks)
+        }
+    }
+
+    private func write(with writer: RemarkRewriter, prompt: (TemplateLibrary, [ReportRemark]) throws -> PreparedPrompt) {
         guard let app, let container else { return }
         guard !app.isBusy else {
-            rewriter.notice = "Calliope écrit déjà un texte. Attendez la fin, puis recommencez."
+            writer.notice = "Calliope écrit déjà un texte. Attendez la fin, puis recommencez."
             return
         }
-        let settings = app.settings, model = app.llmModel
-        rewriter.run(
-            library: app.templates,
-            remarks: CategorieRemarques.allRemarks(in: container.mainContext),
-            provider: app.provider
-        ) { prompt in
-            // Sans réflexion : une remarque est courte, et la réponse doit arriver vite.
-            prompt.request(model: model, contextLength: settings.llmContextLength, maxOutputTokens: 1024, thinking: false)
+        let remarks = CategorieRemarques.allRemarks(in: container.mainContext)
+        writer.run(provider: app.provider) {
+            // Sans réflexion : le texte est court, et la réponse doit arriver vite.
+            try prompt(app.templates, remarks).request(
+                model: app.llmModel, contextLength: app.settings.llmContextLength, maxOutputTokens: 1024, thinking: false
+            )
         }
     }
 
@@ -244,6 +253,86 @@ final class BulletinAssistant: NSObject {
         PasteInserter.copy(text)
         rewriter.notice = message
         rewritePanel?.orderFrontRegardless()
+    }
+
+    // MARK: Appréciation de la classe
+
+    @objc private func openClassRemark() {
+        guard PasteInserter.isTrusted else {
+            app?.requestAccessibility()
+            return
+        }
+        let front = NSWorkspace.shared.frontmostApplication
+        let browser = front.flatMap { SelectionWatcher.isSafari($0) ? $0 : nil }
+        classRemark.reset(browser: browser)
+        let panel: NSPanel
+        if let existing = classPanel {
+            panel = existing
+        } else {
+            panel = Self.window(title: "Appréciation de la classe", size: NSSize(width: 580, height: 680))
+            panel.becomesKeyOnlyIfNeeded = true
+            panel.contentView = FloatingHostingView(rootView: ClassRemarkView(
+                model: classRemark,
+                onGenerate: { [weak self] in self?.generateClassRemark() },
+                onInsert: { [weak self] in self?.insertClassRemark() }
+            ))
+            panel.delegate = self
+            panel.center()
+            classPanel = panel
+        }
+        panel.orderFrontRegardless()
+        if browser == nil {
+            classRemark.writer.notice = "Ouvrez la page des remarques dans Safari, puis relancez depuis la bulle. Vous pouvez aussi coller les remarques."
+        } else {
+            classRemark.readPage()
+        }
+    }
+
+    private func generateClassRemark() {
+        guard classRemark.canGenerate else { return }
+        write(with: classRemark.writer) { [classRemark] library, remarks in
+            try ReportRemarks.classPrompt(
+                library: library, students: classRemark.included, instruction: classRemark.writer.instruction, remarks: remarks
+            )
+        }
+    }
+
+    /// Écrit dans la case où se trouve le curseur, jamais par-dessus la remarque d'un élève.
+    private func insertClassRemark() {
+        let text = classRemark.writer.proposal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard let browser = classRemark.browser else {
+            failClassRemark("Le texte est copié : collez-le avec ⌘V dans la case de la classe.", copying: text)
+            return
+        }
+        let known = classRemark.items.filter(\.remark.isLikely).map(\.remark.text)
+        classPanel?.orderOut(nil)
+        rewritePanel?.orderOut(nil)
+        hideRemarks()
+        Task {
+            if !browser.isActive { browser.activate(options: []) }
+            // Le clavier revient au navigateur.
+            try? await Task.sleep(for: .milliseconds(250))
+            guard browser.isActive, NSApp.keyWindow == nil, let field = SelectionReader.focusedField(in: browser) else {
+                failClassRemark("Aucune case n'est ouverte dans Pronote : rien n'a été écrit. Le texte est copié, collez-le avec ⌘V dans la case de la classe.", copying: text)
+                return
+            }
+            let isEmpty = field.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if known.contains(where: { SelectionMatch.isSame($0, field.text) }) {
+                failClassRemark("Le curseur est dans la remarque d'un élève : rien n'a été écrit. Cliquez dans la case de la classe, puis sur « Insérer ».", copying: text)
+            } else if !isEmpty, !SelectionMatch.isSame(field.selected, field.text) {
+                failClassRemark("Cette case contient déjà un texte : rien n'a été écrit. Sélectionnez-le en entier pour le remplacer, puis cliquez sur « Insérer ».", copying: text)
+            } else {
+                await PasteInserter.paste(text)
+                classPanel?.orderFrontRegardless()
+            }
+        }
+    }
+
+    private func failClassRemark(_ message: String, copying text: String) {
+        PasteInserter.copy(text)
+        classRemark.writer.notice = message
+        classPanel?.orderFrontRegardless()
     }
 
     // MARK: Liste de remarques
@@ -318,6 +407,8 @@ extension BulletinAssistant: NSWindowDelegate {
             // Les remarques d'élèves ne restent pas en mémoire.
             rewriter.reset(original: "")
             target = nil
+        } else if window === classPanel {
+            classRemark.reset()
         } else if window === remarksPanel {
             try? container?.mainContext.save()
         }
@@ -427,15 +518,12 @@ final class RemarkRewriter {
         phase = proposal.isEmpty ? .idle : .done
     }
 
-    func run(
-        library: TemplateLibrary, remarks: [ReportRemark], provider: any LLMProvider,
-        request makeRequest: (PreparedPrompt) -> LLMRequest
-    ) {
-        guard canGenerate else { return }
+    func run(provider: any LLMProvider, request makeRequest: () throws -> LLMRequest) {
+        guard !isRunning else { return }
         notice = nil
         let request: LLMRequest
         do {
-            request = makeRequest(try ReportRemarks.prompt(library: library, text: original, instruction: instruction, remarks: remarks))
+            request = try makeRequest()
         } catch {
             notice = error.localizedDescription
             return

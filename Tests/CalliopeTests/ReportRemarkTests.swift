@@ -57,3 +57,71 @@ struct ReportRemarkTests {
         #expect(FloatingPlacement.fromAccessibility(CGRect(x: 5, y: 100, width: 50, height: 20), primaryScreenHeight: 800) == CGRect(x: 5, y: 680, width: 50, height: 20))
     }
 }
+
+@Suite("Appréciation de la classe")
+struct ClassRemarkTests {
+    private func row(_ name: String, _ grade: String, _ remark: PageNode) -> PageNode {
+        PageNode(.container, "", [
+            PageNode(.container, "", [PageNode(.text, name)]),
+            PageNode(.container, "", [PageNode(.text, grade)]),
+            PageNode(.container, "", [remark]),
+        ])
+    }
+
+    private func page(_ rows: [PageNode]) -> PageNode {
+        PageNode(.container, "", [
+            PageNode(.container, "", [PageNode(.control, "Saisir les remarques de la classe ici."), PageNode(.text, "Bulletin du premier trimestre de la classe")]),
+            PageNode(.container, "", [row("Élève", "Moyenne", PageNode(.text, "Appréciation"))] + rows),
+            PageNode(.container, "", [PageNode(.text, "Classe"), PageNode(.field, "Un groupe agréable et curieux cette année.")]),
+        ])
+    }
+
+    private var rows: [PageNode] {
+        [
+            row("DUPONT Lina", "14,5", PageNode(.text, "Travail sérieux et régulier.")),
+            row("MARTIN Noé", "9", PageNode(.text, "Des bavardages gênent le travail.")),
+            row("PETIT Zoé", "17", PageNode(.text, "Excellent")),
+            row("ROUX Sam", "12", PageNode(.text, "")),
+            row("BLANC Ana", "11", PageNode(.container, "", [PageNode(.text, "En progrès."), PageNode(.text, "Continuez ainsi.")])),
+            row("NOIR Tom", "14", PageNode(.text, "Travail sérieux et régulier.")),
+        ]
+    }
+
+    @Test func findsTheRemarkColumn() {
+        let found = PageRemarks.extract(from: page(rows))
+        let students = found.filter(\.isLikely)
+        // « Excellent » n'est pas une phrase, mais il est dans la bonne colonne.
+        #expect(students.map(\.label) == ["DUPONT Lina", "MARTIN Noé", "PETIT Zoé", "BLANC Ana", "NOIR Tom"])
+        #expect(students.map(\.text)[2] == "Excellent")
+        #expect(students.map(\.text)[3] == "En progrès. Continuez ainsi.")
+        // Le reste de la page est proposé sans être coché ; les boutons et l'en-tête, jamais.
+        #expect(found.filter { !$0.isLikely }.map(\.text) == [
+            "Bulletin du premier trimestre de la classe", "Un groupe agréable et curieux cette année.",
+        ])
+        #expect(PageRemarks.extract(from: PageNode(.container)).isEmpty)
+    }
+
+    @Test func rereadingAddsOnlyMissingRemarks() {
+        let a = DetectedRemark(text: "Bon travail."), b = DetectedRemark(text: "En progrès.")
+        #expect(PageRemarks.additions([a, a, b], to: [a]) == [a, b])
+        #expect(PageRemarks.additions([a], to: [a, b]).isEmpty)
+    }
+
+    @Test func classPrompt() throws {
+        let remarks = [ReportRemark(category: "Classe", text: "Classe dynamique."), ReportRemark(category: "Bavardages", text: "Trop bavard.")]
+        let text = try ReportRemarks.classPrompt(
+            library: repositoryTemplateLibrary(), students: ["Bon travail.", "En progrès."], instruction: "", remarks: remarks
+        ).messages[0].content
+        #expect(text.contains("pour 2 élèves"))
+        #expect(text.contains("- Bon travail.\n- En progrès."))
+        #expect(text.contains("Classe dynamique."))
+        #expect(!text.contains("Trop bavard."))
+        #expect(!text.contains("Demande de l'enseignant"))
+        #expect(!text.contains("{{"))
+        // Trop long : chaque remarque est raccourcie, aucune n'est oubliée.
+        let long = try ReportRemarks.classPrompt(
+            library: repositoryTemplateLibrary(), students: ["aaaaaaaaaa", "bbbbbbbbbb"], instruction: "", remarks: [], maxCharacters: 10
+        ).messages[0].content
+        #expect(long.contains("- aaaaa\n- bbbbb\n"))
+    }
+}
