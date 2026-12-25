@@ -104,16 +104,56 @@ struct ClassRemarkTests {
         #expect(PageRemarks.extract(from: PageNode(.container)).isEmpty)
     }
 
+    /// Deux colonnes de phrases : celle dont l'en-tête est demandé, même moins remplie que l'autre.
+    @Test func followsTheRequestedHeader() {
+        func text(_ text: String, x: Double, y: Double) -> PageNode {
+            PageNode(.container, "", [PageNode(.text, text, frame: CGRect(x: x, y: y, width: 200, height: 20))])
+        }
+        let headers = PageNode(.container, "", [
+            PageNode(.control, "", [PageNode(.text, "Appréciation du professeur", frame: CGRect(x: 300, y: 0, width: 150, height: 20))]),
+            PageNode(.control, "Appréciations générales", frame: CGRect(x: 650, y: 0, width: 100, height: 20)),
+        ])
+        let rows = (1...4).map { index in
+            PageNode(.container, "", [
+                PageNode(.control, "Élève \(index)"),
+                text("Bon travail en classe.", x: 300, y: Double(index) * 30),
+                text(index < 4 ? "Un bon trimestre \(index)." : "Bien", x: 600, y: Double(index) * 30),
+            ])
+        }
+        // Le menu du haut contient aussi ces mots, au-dessus de l'autre colonne.
+        let menu = PageNode(.control, "Appréciations générales", frame: CGRect(x: 300, y: -50, width: 150, height: 20))
+        let page = PageNode(.container, "", [menu, headers, PageNode(.container, "", rows)])
+        let general = PageRemarks.extract(from: page, headers: ["appreciations generales"]).filter(\.isLikely)
+        #expect(general.map(\.text) == ["Un bon trimestre 1.", "Un bon trimestre 2.", "Un bon trimestre 3.", "Bien"])
+        #expect(general.first?.label == "Élève 1")
+        // En-tête absent : la colonne la plus remplie, comme avant.
+        #expect(PageRemarks.extract(from: page, headers: ["inconnu"]).filter(\.isLikely).allSatisfy { $0.text == "Bon travail en classe." })
+    }
+
+    @Test func studentPrompt() throws {
+        let remarks = [ReportRemark(category: "Classe", text: "Classe dynamique."), ReportRemark(category: "Bavardages", text: "Trop de bavardages.")]
+        let text = try ReportRemarks.summaryPrompt(
+            .eleve, library: repositoryTemplateLibrary(), lines: ["Maths : bavarde trop."], instruction: "Encourageant", remarks: remarks
+        ).messages[0].content
+        #expect(text.contains("- Maths : bavarde trop."))
+        #expect(text.contains("Encourageant"))
+        #expect(text.contains("Trop de bavardages."))
+        #expect(!text.contains("Classe dynamique."))
+        #expect(!text.contains("{{"))
+    }
+
     @Test func rereadingAddsOnlyMissingRemarks() {
         let a = DetectedRemark(text: "Bon travail."), b = DetectedRemark(text: "En progrès.")
         #expect(PageRemarks.additions([a, a, b], to: [a]) == [a, b])
         #expect(PageRemarks.additions([a], to: [a, b]).isEmpty)
+        #expect(PageRemarks.isSamePage(["a", "b", "c"], shown: ["a", "b", "x"]))
+        #expect(!PageRemarks.isSamePage(["a", "b"], shown: ["a", "x"]))
     }
 
     @Test func classPrompt() throws {
         let remarks = [ReportRemark(category: "Classe", text: "Classe dynamique."), ReportRemark(category: "Bavardages", text: "Trop bavard.")]
-        let text = try ReportRemarks.classPrompt(
-            library: repositoryTemplateLibrary(), students: ["Bon travail.", "En progrès."], instruction: "", remarks: remarks
+        let text = try ReportRemarks.summaryPrompt(
+            .classe, library: repositoryTemplateLibrary(), lines: ["Bon travail.", "En progrès."], instruction: "", remarks: remarks
         ).messages[0].content
         #expect(text.contains("pour 2 élèves"))
         #expect(text.contains("- Bon travail.\n- En progrès."))
@@ -122,8 +162,8 @@ struct ClassRemarkTests {
         #expect(!text.contains("Demande de l'enseignant"))
         #expect(!text.contains("{{"))
         // Trop long : chaque remarque est raccourcie, aucune n'est oubliée.
-        let long = try ReportRemarks.classPrompt(
-            library: repositoryTemplateLibrary(), students: ["aaaaaaaaaa", "bbbbbbbbbb"], instruction: "", remarks: [], maxCharacters: 10
+        let long = try ReportRemarks.summaryPrompt(
+            .classe, library: repositoryTemplateLibrary(), lines: ["aaaaaaaaaa", "bbbbbbbbbb"], instruction: "", remarks: [], maxCharacters: 10
         ).messages[0].content
         #expect(long.contains("- aaaaa\n- bbbbb\n"))
     }

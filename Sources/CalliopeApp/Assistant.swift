@@ -151,7 +151,8 @@ struct AssistantPanel: View {
 
     private func actions(disabled: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(LLMAction.allCases) { action in
+            // Dans une séquence, les séances se structurent ensemble, depuis la page de la séquence.
+            ForEach(LLMAction.allCases.filter { $0 != .structurer || app.seanceContext == nil }) { action in
                 Button {
                     app.runAssistant(action, in: context)
                 } label: {

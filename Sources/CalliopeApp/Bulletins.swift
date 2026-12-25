@@ -15,8 +15,8 @@ import Persistence
 @MainActor
 final class BulletinAssistant: NSObject {
     let rewriter = RemarkRewriter()
-    let classRemark = ClassRemarkModel()
-    var isWriting: Bool { rewriter.isRunning || classRemark.writer.isRunning }
+    let summaryModel = SummaryModel()
+    var isWriting: Bool { rewriter.isRunning || summaryModel.writer.isRunning }
 
     private weak var app: AppModel?
     private var container: ModelContainer?
@@ -25,7 +25,7 @@ final class BulletinAssistant: NSObject {
     private var selectionButton: NSPanel?
     private var rewritePanel: NSPanel?
     private var remarksPanel: NSPanel?
-    private var classPanel: NSPanel?
+    private var summaryPanel: NSPanel?
     /// Sélection à laquelle se rapporte le bouton affiché.
     private var offered: CapturedSelection?
     /// Texte en cours de reformulation.
@@ -112,7 +112,8 @@ final class BulletinAssistant: NSObject {
             menu.addItem(item)
         }
         add("Reformuler la sélection", "sparkles", #selector(rewriteFromMenu))
-        add("Appréciation de la classe…", "person.3", #selector(openClassRemark))
+        add("Appréciation générale de l'élève…", "person", #selector(openStudentSummary))
+        add("Appréciation générale de la classe…", "person.3", #selector(openClassSummary))
         add("Mes remarques…", "text.bubble", #selector(showRemarks))
         add(app?.dictation.phase == .listening ? "Arrêter la dictée" : "Dicter", "mic", #selector(toggleDictation))
         menu.addItem(.separator())
@@ -255,58 +256,63 @@ final class BulletinAssistant: NSObject {
         rewritePanel?.orderFrontRegardless()
     }
 
-    // MARK: Appréciation de la classe
+    // MARK: Appréciation générale (classe ou élève)
 
-    @objc private func openClassRemark() {
+    @objc private func openClassSummary() { openSummary(.classe) }
+    @objc private func openStudentSummary() { openSummary(.eleve) }
+
+    private func openSummary(_ summary: ReportRemarks.Summary) {
         guard PasteInserter.isTrusted else {
             app?.requestAccessibility()
             return
         }
         let front = NSWorkspace.shared.frontmostApplication
         let browser = front.flatMap { SelectionWatcher.isSafari($0) ? $0 : nil }
-        classRemark.reset(browser: browser)
+        summaryModel.reset(summary, browser: browser)
         let panel: NSPanel
-        if let existing = classPanel {
+        if let existing = summaryPanel {
             panel = existing
         } else {
-            panel = Self.window(title: "Appréciation de la classe", size: NSSize(width: 580, height: 680))
+            panel = Self.window(title: summary.title, size: NSSize(width: 580, height: 680))
             panel.becomesKeyOnlyIfNeeded = true
-            panel.contentView = FloatingHostingView(rootView: ClassRemarkView(
-                model: classRemark,
-                onGenerate: { [weak self] in self?.generateClassRemark() },
-                onInsert: { [weak self] in self?.insertClassRemark() }
+            panel.contentView = FloatingHostingView(rootView: SummaryView(
+                model: summaryModel,
+                onGenerate: { [weak self] in self?.generateSummary() },
+                onInsert: { [weak self] in self?.insertSummary() }
             ))
             panel.delegate = self
             panel.center()
-            classPanel = panel
+            summaryPanel = panel
         }
+        panel.title = summary.title
         panel.orderFrontRegardless()
         if browser == nil {
-            classRemark.writer.notice = "Ouvrez la page des remarques dans Safari, puis relancez depuis la bulle. Vous pouvez aussi coller les remarques."
+            summaryModel.writer.notice = "Ouvrez la page de Pronote dans Safari, puis relancez depuis la bulle. Vous pouvez aussi coller les appréciations."
         } else {
-            classRemark.readPage()
+            summaryModel.readPage()
         }
     }
 
-    private func generateClassRemark() {
-        guard classRemark.canGenerate else { return }
-        write(with: classRemark.writer) { [classRemark] library, remarks in
-            try ReportRemarks.classPrompt(
-                library: library, students: classRemark.included, instruction: classRemark.writer.instruction, remarks: remarks
+    private func generateSummary() {
+        guard summaryModel.canGenerate else { return }
+        write(with: summaryModel.writer) { [summaryModel] library, remarks in
+            try ReportRemarks.summaryPrompt(
+                summaryModel.summary, library: library, lines: summaryModel.lines, instruction: summaryModel.writer.instruction, remarks: remarks
             )
         }
     }
 
-    /// Écrit dans la case où se trouve le curseur, jamais par-dessus la remarque d'un élève.
-    private func insertClassRemark() {
-        let text = classRemark.writer.proposal.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Écrit dans la case où se trouve le curseur, jamais par-dessus une des appréciations lues.
+    private func insertSummary() {
+        let text = summaryModel.writer.proposal.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        guard let browser = classRemark.browser else {
-            failClassRemark("Le texte est copié : collez-le avec ⌘V dans la case de la classe.", copying: text)
+        let summary = summaryModel.summary, target = summary.target
+        guard let browser = summaryModel.browser else {
+            failSummary("Le texte est copié : collez-le avec ⌘V dans \(target).", copying: text)
             return
         }
-        let known = classRemark.items.filter(\.remark.isLikely).map(\.remark.text)
-        classPanel?.orderOut(nil)
+        let known = summaryModel.items.filter(\.remark.isLikely).map(\.remark.text)
+        summaryPanel?.orderOut(nil)
         rewritePanel?.orderOut(nil)
         hideRemarks()
         Task {
@@ -314,25 +320,34 @@ final class BulletinAssistant: NSObject {
             // Le clavier revient au navigateur.
             try? await Task.sleep(for: .milliseconds(250))
             guard browser.isActive, NSApp.keyWindow == nil, let field = SelectionReader.focusedField(in: browser) else {
-                failClassRemark("Aucune case n'est ouverte dans Pronote : rien n'a été écrit. Le texte est copié, collez-le avec ⌘V dans la case de la classe.", copying: text)
+                failSummary("Aucune case n'est ouverte dans Pronote : rien n'a été écrit. Le texte est copié, collez-le avec ⌘V dans \(target).", copying: text)
                 return
+            }
+            // Le bulletin d'un autre élève est peut-être affiché depuis la lecture.
+            if summary == .eleve, !known.isEmpty {
+                let processID = browser.processIdentifier, headers = summary.headers
+                let shown = await Task.detached { await PageReader.remarks(in: processID, headers: headers) }.value.map(\.text)
+                guard PageRemarks.isSamePage(known, shown: shown), browser.isActive, NSApp.keyWindow == nil else {
+                    failSummary("Le bulletin affiché n'est plus celui qui a été lu : rien n'a été écrit. Revenez au bon élève, ou cliquez sur « Lire l'élève affiché ».", copying: text)
+                    return
+                }
             }
             let isEmpty = field.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if known.contains(where: { SelectionMatch.isSame($0, field.text) }) {
-                failClassRemark("Le curseur est dans la remarque d'un élève : rien n'a été écrit. Cliquez dans la case de la classe, puis sur « Insérer ».", copying: text)
+                failSummary("Le curseur est dans une des appréciations lues : rien n'a été écrit. Cliquez dans \(target), puis sur « Insérer ».", copying: text)
             } else if !isEmpty, !SelectionMatch.isSame(field.selected, field.text) {
-                failClassRemark("Cette case contient déjà un texte : rien n'a été écrit. Sélectionnez-le en entier pour le remplacer, puis cliquez sur « Insérer ».", copying: text)
+                failSummary("Cette case contient déjà un texte : rien n'a été écrit. Sélectionnez-le en entier pour le remplacer, puis cliquez sur « Insérer ».", copying: text)
             } else {
                 await PasteInserter.paste(text)
-                classPanel?.orderFrontRegardless()
+                summaryPanel?.orderFrontRegardless()
             }
         }
     }
 
-    private func failClassRemark(_ message: String, copying text: String) {
+    private func failSummary(_ message: String, copying text: String) {
         PasteInserter.copy(text)
-        classRemark.writer.notice = message
-        classPanel?.orderFrontRegardless()
+        summaryModel.writer.notice = message
+        summaryPanel?.orderFrontRegardless()
     }
 
     // MARK: Liste de remarques
@@ -407,8 +422,8 @@ extension BulletinAssistant: NSWindowDelegate {
             // Les remarques d'élèves ne restent pas en mémoire.
             rewriter.reset(original: "")
             target = nil
-        } else if window === classPanel {
-            classRemark.reset()
+        } else if window === summaryPanel {
+            summaryModel.reset()
         } else if window === remarksPanel {
             try? container?.mainContext.save()
         }

@@ -6,6 +6,18 @@ public enum AIMarkdown {
         joinCalloutHeaders(removingOuterFence(answer.trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 
+    /// Sépare le titre de niveau 1 du début : Calliope affiche le titre dans son propre champ.
+    public static func splitTitle(_ text: String) -> (title: String?, body: String) {
+        guard text.hasPrefix("# ") else { return (nil, text) }
+        let lines = text.components(separatedBy: "\n")
+        let title = lines[0].dropFirst(2)
+            .replacingOccurrences(of: #"^[ ]*Séance[ ]+\d+[ ]*[:.–—-]?[ ]*"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "*", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        let body = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return (title.isEmpty ? nil : title, body)
+    }
+
     /// Retire le bloc de code dont certains modèles entourent toute leur réponse.
     private static func removingOuterFence(_ text: String) -> String {
         var lines = text.components(separatedBy: "\n")

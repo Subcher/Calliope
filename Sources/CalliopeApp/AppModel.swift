@@ -33,6 +33,7 @@ final class AppModel {
     let editor: EditorProxy
     let assistant: AssistantModel
     let adaptation = AdaptationModel()
+    let structuring = StructuringModel()
     /// Séquence de la séance affichée, donnée à l'assistant.
     var seanceContext: SeanceContext?
     let transcriber: WhisperKitTranscriber
@@ -92,8 +93,8 @@ final class AppModel {
         PromptBuilder(library: templates, context: seanceContext, references: ReferenceArtistique.notebook(in: store))
     }
 
-    /// Le modèle travaille déjà (assistant, adaptation ou bulletin) : une demande à la fois.
-    var isBusy: Bool { assistant.isRunning || adaptation.isRunning || bulletins.isWriting }
+    /// Le modèle travaille déjà (assistant, séquence, adaptation ou bulletin) : une demande à la fois.
+    var isBusy: Bool { assistant.isRunning || adaptation.isRunning || structuring.isRunning || bulletins.isWriting }
 
     func refreshModels() async {
         do {
@@ -134,6 +135,46 @@ final class AppModel {
                 )
             }
         )
+    }
+
+    // MARK: Séquences
+
+    /// Écrit le plan de la séquence, puis les séances choisies. Renvoie un message si c'est impossible.
+    func structure(_ sequence: SequenceCours, seances: [Seance], in store: ModelContext) -> String? {
+        guard !isBusy else { return "Calliope écrit déjà un texte. Attendez la fin, puis recommencez." }
+        guard let overview = sequence.orderedSeances.first?.context else { return nil }
+        let builder = promptBuilder(in: store)
+        let notes = sequence.orderedSeances.filter(\.hasText).compactMap { seance in
+            seance.number.map { (number: $0, title: seance.title, text: seance.content) }
+        }
+        let plan: PreparedPrompt
+        do {
+            plan = try builder.buildPlan(sequence: overview, notes: notes)
+        } catch {
+            return error.localizedDescription
+        }
+        let jobs = seances.compactMap { seance in
+            seance.context.map { StructuringModel.Job(seanceID: seance.id, context: $0, text: seance.content) }
+        }
+        let settings = self.settings, model = llmModel
+        structuring.start(
+            sequenceID: sequence.id, jobs: jobs, plan: plan,
+            prompt: { job, plan in
+                var builder = builder
+                builder.context = job.context
+                return try builder.buildSeance(plan: plan, text: job.text)
+            },
+            provider: provider,
+            request: { prompt, isPlan in
+                // La réflexion sert au plan, où se joue la progression ; les séances le suivent.
+                prompt.request(
+                    model: model, contextLength: settings.llmContextLength,
+                    maxOutputTokens: settings.llmMaxOutputTokens, thinking: isPlan ? settings.llmThinking : false
+                )
+            },
+            store: store
+        )
+        return nil
     }
 
     // MARK: Groupes de niveau

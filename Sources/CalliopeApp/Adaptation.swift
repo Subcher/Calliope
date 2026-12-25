@@ -239,6 +239,7 @@ struct AdaptPopover: View {
     private func summary(_ count: Int, skipped: Int, hasText: Bool) -> String {
         if app.adaptation.isRunning { return "Une adaptation est déjà en cours." }
         if app.assistant.isRunning { return "L'assistant est en train de répondre : attendez la fin." }
+        if app.structuring.isRunning { return "Les séances sont en train d'être structurées : attendez la fin." }
         guard hasText else { return "Rien à adapter : choisissez un groupe et écrivez d'abord la séance." }
         guard count > 0 else { return "Vos versions retouchées sont conservées : il n'y a rien d'autre à adapter." }
         let versions = count == 1 ? "1 version à écrire" : "\(count) versions à écrire, l'une après l'autre"

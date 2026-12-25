@@ -8,17 +8,17 @@ import AppLogic
 /// Lit le texte de la page web affichée, par l'accessibilité (sans rien modifier).
 enum PageReader {
     /// Peut prendre quelques secondes sur une longue page : à appeler hors du thread principal.
-    static func remarks(in processID: pid_t) async -> [DetectedRemark] {
+    static func remarks(in processID: pid_t, headers: [String]) async -> [DetectedRemark] {
         for attempt in 0..<2 {
             // Safari ne prépare l'accessibilité d'une page qu'à la première demande.
             if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
-            let found = read(processID)
+            let found = read(processID, headers: headers)
             if !found.isEmpty { return found }
         }
         return []
     }
 
-    private static func read(_ processID: pid_t) -> [DetectedRemark] {
+    private static func read(_ processID: pid_t, headers: [String]) -> [DetectedRemark] {
         let app = AXUIElementCreateApplication(processID)
         AXUIElementSetMessagingTimeout(app, 2)
         var focused: CFTypeRef?
@@ -27,7 +27,7 @@ enum PageReader {
         else { return [] }
         let deadline = Date().addingTimeInterval(20)
         guard let page = webArea(in: window as! AXUIElement, depth: 0, deadline: deadline) else { return [] }
-        return PageRemarks.extract(from: node(page, depth: 0, deadline: deadline))
+        return PageRemarks.extract(from: node(page, depth: 0, deadline: deadline), headers: headers)
     }
 
     private static func webArea(in element: AXUIElement, depth: Int, deadline: Date) -> AXUIElement? {
@@ -44,46 +44,74 @@ enum PageReader {
         let info = attributes(of: element)
         switch info.role {
         case kAXStaticTextRole:
-            return PageNode(.text, info.value)
+            return PageNode(.text, info.value, frame: info.frame)
         case kAXTextAreaRole, kAXTextFieldRole:
             // Jamais les mots de passe.
-            return PageNode(.field, info.subrole == kAXSecureTextFieldSubrole ? "" : info.value)
+            return PageNode(.field, info.subrole == kAXSecureTextFieldSubrole ? "" : info.value, frame: info.frame)
         case kAXButtonRole, kAXPopUpButtonRole, kAXMenuRole, kAXMenuBarRole, kAXCheckBoxRole, kAXRadioButtonRole,
              kAXComboBoxRole, "AXLink", "AXHeading":
-            return PageNode(.control)
+            // Utile seulement comme en-tête de colonne ou nom d'élève.
+            guard depth < 120, Date() < deadline else { return PageNode(.control) }
+            let children = info.children.map { node($0, depth: depth + 1, deadline: deadline) }
+            return PageNode(.control, children.isEmpty ? info.title : "", children, frame: info.frame)
         case kAXColumnRole:
             // Les colonnes d'un tableau répètent les cases de ses lignes.
             return PageNode(.control)
         default:
             guard depth < 120, Date() < deadline else { return PageNode(.container) }
-            return PageNode(.container, "", info.children.map { node($0, depth: depth + 1, deadline: deadline) })
+            return PageNode(.container, "", info.children.map { node($0, depth: depth + 1, deadline: deadline) }, frame: info.frame)
         }
     }
 
+    private struct Info {
+        var role = "", subrole = "", title = "", value = ""
+        var children: [AXUIElement] = []
+        var frame: CGRect?
+    }
+
     /// Plusieurs attributs en un seul échange avec Safari : bien plus rapide sur une grande page.
-    private static func attributes(of element: AXUIElement) -> (role: String, subrole: String, value: String, children: [AXUIElement]) {
-        let names = [kAXRoleAttribute, kAXSubroleAttribute, kAXValueAttribute, kAXChildrenAttribute]
+    private static func attributes(of element: AXUIElement) -> Info {
+        let names = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXValueAttribute,
+                     kAXChildrenAttribute, kAXPositionAttribute, kAXSizeAttribute]
         var result: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(element, names as CFArray, AXCopyMultipleAttributeOptions(), &result) == .success,
               let values = result as? [AnyObject], values.count == names.count
-        else { return ("", "", "", []) }
-        return (
-            values[0] as? String ?? "", values[1] as? String ?? "", values[2] as? String ?? "",
-            values[3] as? [AXUIElement] ?? []
+        else { return Info() }
+        var info = Info(
+            role: values[0] as? String ?? "", subrole: values[1] as? String ?? "",
+            title: values[2] as? String ?? "", value: values[3] as? String ?? "",
+            children: values[4] as? [AXUIElement] ?? []
         )
+        var origin = CGPoint.zero, size = CGSize.zero
+        if CFGetTypeID(values[5]) == AXValueGetTypeID(), CFGetTypeID(values[6]) == AXValueGetTypeID(),
+           AXValueGetValue(values[5] as! AXValue, .cgPoint, &origin), AXValueGetValue(values[6] as! AXValue, .cgSize, &size) {
+            info.frame = CGRect(origin: origin, size: size)
+        }
+        return info
     }
 }
 
-/// Appréciation de la classe : remarques lues dans la page, puis proposition de l'IA.
+extension ReportRemarks.Summary {
+    var title: String { self == .classe ? "Appréciation générale de la classe" : "Appréciation générale de l'élève" }
+    var listTitle: String { self == .classe ? "Appréciations générales des élèves" : "Appréciations par matière" }
+    /// En-tête de la colonne à lire dans Pronote, sans accents ni majuscules.
+    var headers: [String] {
+        self == .classe ? ["appreciations generales", "appreciation generale"] : ["appreciation"]
+    }
+    var target: String { self == .classe ? "la case de la classe" : "la case d'appréciation générale de l'élève" }
+}
+
+/// Appréciation générale d'une classe ou d'un élève : remarques lues dans la page, puis proposition de l'IA.
 @MainActor
 @Observable
-final class ClassRemarkModel {
+final class SummaryModel {
     struct Item: Identifiable {
         let id = UUID()
         let remark: DetectedRemark
         var isIncluded: Bool
     }
 
+    private(set) var summary: ReportRemarks.Summary = .classe
     var items: [Item] = []
     private(set) var isReading = false
     /// Navigateur où se trouve la page.
@@ -91,34 +119,47 @@ final class ClassRemarkModel {
     @ObservationIgnored private var reading: Task<Void, Never>?
     let writer = RemarkRewriter()
 
-    var included: [String] { items.filter(\.isIncluded).map(\.remark.text) }
-    var canGenerate: Bool { !included.isEmpty && !isReading && !writer.isRunning }
+    /// Lignes données à l'IA : jamais les noms des élèves, mais les matières pour un élève.
+    var lines: [String] {
+        items.filter(\.isIncluded).map { item in
+            summary == .eleve && !item.remark.label.isEmpty ? "\(item.remark.label) : \(item.remark.text)" : item.remark.text
+        }
+    }
+    var canGenerate: Bool { !lines.isEmpty && !isReading && !writer.isRunning }
 
-    func reset(browser: NSRunningApplication? = nil) {
+    func reset(_ summary: ReportRemarks.Summary = .classe, browser: NSRunningApplication? = nil) {
         reading?.cancel()
         reading = nil
         isReading = false
+        self.summary = summary
         self.browser = browser
         items = []
         writer.reset(original: "")
     }
 
-    /// Lit la page et ajoute les remarques qui ne sont pas encore dans la liste.
+    /// Classe : ajoute les remarques qui ne sont pas encore dans la liste. Élève : repart de zéro,
+    /// pour ne jamais mélanger deux élèves.
     func readPage() {
-        guard let browser, !isReading else { return }
+        guard let browser, !isReading, !writer.isRunning else { return }
+        if summary == .eleve {
+            let instruction = writer.instruction
+            items = []
+            writer.reset(original: "")
+            writer.instruction = instruction
+        }
         isReading = true
         writer.notice = nil
-        let processID = browser.processIdentifier
+        let processID = browser.processIdentifier, headers = summary.headers
         reading = Task { [weak self] in
-            let found = await Task.detached { await PageReader.remarks(in: processID) }.value
+            let found = await Task.detached { await PageReader.remarks(in: processID, headers: headers) }.value
             guard let self, !Task.isCancelled else { return }
             self.isReading = false
             let new = PageRemarks.additions(found, to: self.items.map(\.remark))
             self.items += new.map { Item(remark: $0, isIncluded: $0.isLikely) }
             if found.isEmpty {
-                self.writer.notice = "Aucune remarque trouvée. Affichez la page des remarques dans Safari et relisez-la, ou copiez les remarques puis cliquez sur « Coller »."
+                self.writer.notice = "Aucune appréciation trouvée. Affichez la bonne page dans Safari et relisez-la, ou copiez les appréciations puis cliquez sur « Coller »."
             } else if new.isEmpty {
-                self.writer.notice = "Aucune nouvelle remarque sur la page."
+                self.writer.notice = "Aucune nouvelle appréciation sur la page."
             }
         }
     }
@@ -137,8 +178,8 @@ final class ClassRemarkModel {
     }
 }
 
-struct ClassRemarkView: View {
-    @Bindable var model: ClassRemarkModel
+struct SummaryView: View {
+    @Bindable var model: SummaryModel
     let onGenerate: () -> Void
     let onInsert: () -> Void
 
@@ -146,12 +187,12 @@ struct ClassRemarkView: View {
         @Bindable var writer = model.writer
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Remarques des élèves").font(.headline)
+                Text(model.summary.listTitle).font(.headline)
                 if model.isReading {
                     ProgressView().controlSize(.small)
                     Text("Lecture de la page…").foregroundStyle(.secondary)
                 } else {
-                    Text("\(model.included.count) sur \(model.items.count)").foregroundStyle(.secondary)
+                    Text("\(model.lines.count) sur \(model.items.count)").foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Tout") { model.setAll(true) }.help("Cocher toutes les remarques")
@@ -176,12 +217,16 @@ struct ClassRemarkView: View {
             .frame(minHeight: 160)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
             HStack {
-                Button("Relire la page") { model.readPage() }
-                    .disabled(model.isReading || model.browser == nil)
-                    .help("Ajoute les remarques qui manquent, par exemple après avoir fait défiler la page")
+                Button(model.summary == .classe ? "Relire la page" : "Lire l'élève affiché") { model.readPage() }
+                    .disabled(model.isReading || model.browser == nil || writer.isRunning)
+                    .help(model.summary == .classe
+                        ? "Ajoute les appréciations qui manquent, par exemple après avoir fait défiler la page"
+                        : "Vide la liste et lit le bulletin affiché dans Safari")
                 Button("Coller") { model.paste() }
                     .help("Ajoute les remarques copiées, une par ligne")
-                Text("Il en manque ? Faites défiler la page, puis relisez-la.").font(.caption).foregroundStyle(.secondary)
+                Text(model.summary == .classe
+                    ? "Il en manque ? Faites défiler la page, puis relisez-la."
+                    : "Pour l'élève suivant, affichez son bulletin, puis cliquez ici.").font(.caption).foregroundStyle(.secondary)
             }
 
             HStack {
@@ -197,7 +242,7 @@ struct ClassRemarkView: View {
             }
 
             HStack {
-                Text("Appréciation de la classe").font(.headline)
+                Text(model.summary.title).font(.headline)
                 if writer.isRunning {
                     ProgressView().controlSize(.small)
                     Text(writer.phase == .waiting ? "Lecture des remarques par l'IA…" : "Rédaction…").foregroundStyle(.secondary)
@@ -223,7 +268,7 @@ struct ClassRemarkView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Text("Cliquez dans la case de la classe, puis sur « Insérer ».").font(.caption).foregroundStyle(.secondary)
+                Text("Cliquez dans \(model.summary.target), puis sur « Insérer ».").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Copier") { PasteInserter.copy(writer.proposal) }
                     .disabled(!writer.canReplace)

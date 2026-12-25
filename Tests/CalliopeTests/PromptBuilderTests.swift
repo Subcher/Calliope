@@ -135,3 +135,46 @@ struct ArtReferenceTests {
         #expect(AIMarkdown.normalize("> [!note]\n\nTexte") == "> [!note]\n\nTexte")
     }
 }
+
+@Suite("Structurer une séquence")
+struct SequencePromptTests {
+    let context = SeanceContext(cycle: 4, notion: "Lumière", number: 2, count: 3, theme: " L'ombre ", details: "Prévoir des lampes.")
+
+    @Test func planThenSeance() throws {
+        let builder = PromptBuilder(library: repositoryTemplateLibrary(), context: context, references: ArtReference.defaults)
+        let plan = try builder.buildPlan(sequence: context, notes: [(number: 1, title: "Silhouettes", text: "Théâtre d'ombres")])
+        let user = plan.messages[1].content
+        #expect(user.contains("cycle 4 (5e, 4e, 3e)"))
+        #expect(user.contains("Thème : L'ombre"))
+        #expect(user.contains("Prévoir des lampes."))
+        #expect(user.contains("Séance 1 : Silhouettes\nThéâtre d'ombres"))
+        #expect(!user.contains("{{"))
+        #expect(!plan.messages[0].content.contains("séance 2 sur 3"))
+        #expect(plan.messages[0].content.contains("Outrenoir"))
+
+        let seance = try builder.buildSeance(plan: "Séance 1 : A\nSéance 2 : B", text: " ")
+        #expect(seance.messages[1].content.contains("Séance 2 : B"))
+        #expect(seance.messages[1].content.contains("la séance 2 complète"))
+        #expect(!seance.messages[1].content.contains("Notes de l'enseignant"))
+        #expect(seance.messages[0].content.contains("Thème de la séquence : L'ombre"))
+        #expect(seance.messages[0].content.contains("séance 2 sur 3"))
+    }
+
+    @Test func titleGoesToItsOwnField() {
+        let (title, body) = AIMarkdown.splitTitle("# Séance 2 : **Ombres** portées\n\n## Matériel\nLampes")
+        #expect(title == "Ombres portées")
+        #expect(body == "## Matériel\nLampes")
+        #expect(AIMarkdown.splitTitle("## Matériel").title == nil)
+    }
+
+    @Test func defaultReferencesCoverEveryNotion() {
+        for notion in ArtNotion.allCases { #expect(ArtReference.defaults.filter { $0.notion == notion }.count >= 5) }
+        #expect(Set(ArtReference.defaults.map { $0.artist + $0.title }).count == ArtReference.defaults.count)
+        #expect(ArtReference.defaults.allSatisfy { !$0.artist.isEmpty && !$0.title.isEmpty && !$0.date.isEmpty && !$0.notes.isEmpty })
+        // Toutes celles d'une notion tiennent dans une demande.
+        for notion in ArtNotion.allCases {
+            let selected = ArtReferenceSelector.select(from: ArtReference.defaults, text: "", sequenceNotion: notion.title)
+            #expect(selected.count == ArtReference.defaults.filter { $0.notion == notion }.count)
+        }
+    }
+}

@@ -120,6 +120,11 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   cycle, la notion et le numéro de la séance. Les séances d'avant restent dans « Séances sans
   séquence ». La base d'avant ce changement est copiée une fois dans
   `~/Library/Application Support/Calliope/Sauvegarde avant séquences`.
+- **Structurer les séances** : cliquez sur la séquence dans la barre latérale, écrivez le thème et les
+  informations utiles, puis « Structurer les séances ». L'IA prépare un plan (avec réflexion), puis écrit
+  chaque séance. Si des séances contiennent déjà du texte, Calliope demande s'il faut les garder ou les
+  réécrire ; la flèche à côté d'une séance ramène le texte d'avant. « Structurer en séance » reste dans
+  l'assistant pour les séances sans séquence.
 - **Groupes de niveau** : le bouton de réglage à droite de l'assistant ouvre la liste des groupes. Pour
   chacun, un nom et la consigne que l'IA doit suivre. « Dyslexiques » et « Segpa » sont fournis comme
   exemples modifiables.
@@ -130,7 +135,8 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   Réglages › Modèle permet de la réactiver.
 - **Références artistiques** (bouton avec des livres) : un carnet d'œuvres et d'artistes classés selon
   les neuf notions du programme (forme, espace, lumière, couleur, matière, geste, support, outil,
-  temps). À chaque demande, Calliope donne à l'IA les références liées à la notion de la séquence ou
+  temps). Une cinquantaine de références de base sont ajoutées une fois ; vous pouvez les modifier ou les
+  supprimer. À chaque demande, Calliope donne à l'IA les références liées à la notion de la séquence ou
   au texte, et l'IA les cite si elles sont utiles. Pour adapter, reformuler ou raccourcir, seules les
   références déjà citées dans la séance sont transmises.
 - **Bulletins (Pronote dans Safari)** : quand une autre app est active, une bulle déplaçable apparaît.
@@ -140,10 +146,12 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   - Calliope ne remplace que si la même remarque est encore sélectionnée. Sinon, il copie le texte.
   - **Mes remarques** (aussi dans la barre d'outils) : vos remarques habituelles par catégorie, une par
     ligne. L'IA s'inspire surtout de celles qui ressemblent à la remarque.
-  - **Appréciation de la classe** (menu de la bulle) : Calliope lit les remarques des élèves sur la page
-    affichée dans Safari et les montre dans une liste à vérifier. L'IA rédige l'appréciation ; cliquez
+  - **Appréciation générale de la classe** (menu de la bulle) : Calliope lit la colonne « Appréciations
+    générales » sur la page affichée dans Safari et la montre dans une liste à vérifier. L'IA rédige l'appréciation ; cliquez
     dans la case de la classe, puis « Insérer ». S'il manque des élèves, faites défiler la page et
     cliquez sur « Relire la page ». Si la page est illisible, copiez les remarques puis « Coller ».
+  - **Appréciation générale de l'élève** : même principe, à partir des appréciations de chaque matière sur
+    le bulletin affiché. Pour l'élève suivant, affichez son bulletin puis « Lire l'élève affiché ».
   - L'autorisation « Accessibilité » est nécessaire. Tout se passe sur le Mac ; ni la remarque ni la
     proposition ne sont enregistrées. Réglages › Bulletins permet de masquer la bulle ou le bouton.
 - L'IA place elle-même les éléments du menu « / » (encadrés, tableaux, tâches, citations…). Pour en

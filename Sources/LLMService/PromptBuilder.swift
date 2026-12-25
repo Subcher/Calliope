@@ -43,6 +43,8 @@ public struct PreparedPrompt: Sendable, Equatable {
 public struct PromptBuilder: Sendable {
     public static let systemTemplateID = "systeme"
     public static let adaptationTemplateID = "adapter-niveau"
+    public static let planTemplateID = "plan-sequence"
+    public static let seanceTemplateID = "structurer-seance"
     public static let researchTemplateID = "synthese-recherche"
 
     public var library: TemplateLibrary
@@ -108,6 +110,42 @@ public struct PromptBuilder: Sendable {
         // Reformuler ou raccourcir n'ajoute pas de référence, sauf si l'enseignant en demande une.
         let mentionedOnly = instruction.isEmpty && (action == .reformuler || action == .raccourcir)
         return completed(prompt, text: document + "\n" + instruction, mentionedOnly: mentionedOnly)
+    }
+
+    /// Plan d'une séquence, première étape de « Structurer les séances ».
+    ///
+    /// - Parameters:
+    ///   - sequence: contexte d'une séance quelconque de la séquence (son numéro n'est pas utilisé).
+    ///   - notes: séances qui contiennent déjà du texte, par numéro.
+    public func buildPlan(sequence: SeanceContext, notes: [(number: Int, title: String, text: String)]) throws -> PreparedPrompt {
+        var variables = [
+            "cycle": String(sequence.cycle),
+            "classes": SeanceContext.classes(ofCycle: sequence.cycle),
+            "notion": sequence.notion,
+            "nombre": String(sequence.count),
+        ]
+        if !sequence.theme.isEmpty { variables["theme"] = sequence.theme }
+        if !sequence.details.isEmpty { variables["informations"] = sequence.details }
+        if !notes.isEmpty {
+            variables["notes"] = notes.map { "Séance \($0.number) : \($0.title)\n\($0.text.prefix(800))" }.joined(separator: "\n\n")
+        }
+        var builder = self
+        builder.context = nil
+        var prompt = try builder.build(templateID: Self.planTemplateID, variables: variables)
+        let selected = ArtReferenceSelector.select(
+            from: references, text: sequence.theme + "\n" + sequence.details, sequenceNotion: sequence.notion
+        )
+        if !selected.isEmpty { prompt.messages[0].content += "\n\n" + ArtReferenceSelector.promptText(selected) }
+        return prompt
+    }
+
+    /// Une séance de la séquence, à partir du plan ; `context` donne son numéro.
+    public func buildSeance(plan: String, text: String) throws -> PreparedPrompt {
+        var variables = ["plan": plan, "numero": String(context?.number ?? 1)]
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { variables["texte"] = truncate(text) }
+        let prompt = try build(templateID: Self.seanceTemplateID, variables: variables)
+        return completed(prompt, text: plan + "\n" + text, mentionedOnly: false)
     }
 
     /// Prompt d'adaptation d'une séance maître à un groupe de niveau.

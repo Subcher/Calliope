@@ -41,24 +41,33 @@ public enum ReportRemarks {
         return PreparedPrompt(messages: [.user(try template.render(variables))], temperature: template.temperature)
     }
 
-    public static let classTemplateID = "appreciation-classe"
+    /// Synthèse de plusieurs remarques : celles d'une classe, ou celles d'un élève dans chaque matière.
+    public enum Summary: Sendable {
+        case classe, eleve
 
-    /// Appréciation de la classe à partir des remarques des élèves (sans leurs noms).
-    /// Les modèles viennent des catégories dont le nom contient « classe ».
-    public static func classPrompt(
-        library: TemplateLibrary, students: [String], instruction: String, remarks: [ReportRemark], maxCharacters: Int = 14_000
+        public var templateID: String { self == .classe ? "appreciation-classe" : "appreciation-eleve" }
+    }
+
+    /// Les modèles viennent de la liste de l'enseignant : les catégories dont le nom contient
+    /// « classe » pour une classe, les autres pour un élève.
+    public static func summaryPrompt(
+        _ summary: Summary, library: TemplateLibrary, lines: [String], instruction: String,
+        remarks: [ReportRemark], maxCharacters: Int = 14_000
     ) throws -> PreparedPrompt {
-        let template = try library.template(classTemplateID)
-        // Au-delà de la limite, on raccourcit chaque remarque plutôt que d'oublier des élèves.
-        let total = students.reduce(0) { $0 + $1.count }
-        let share = total > maxCharacters ? maxCharacters / max(students.count, 1) : Int.max
+        let template = try library.template(summary.templateID)
+        // Au-delà de la limite, on raccourcit chaque remarque plutôt que d'en oublier.
+        let total = lines.reduce(0) { $0 + $1.count }
+        let share = total > maxCharacters ? maxCharacters / max(lines.count, 1) : Int.max
         var variables = [
-            "nombre": String(students.count),
-            "remarques": students.map { "- " + $0.prefix(share) }.joined(separator: "\n"),
+            "nombre": String(lines.count),
+            "remarques": lines.map { "- " + $0.prefix(share) }.joined(separator: "\n"),
         ]
         let instruction = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
         if !instruction.isEmpty { variables["consigne"] = instruction }
-        let examples = remarks.filter { $0.category.localizedCaseInsensitiveContains("classe") }.prefix(12)
+        func isAboutClass(_ remark: ReportRemark) -> Bool { remark.category.localizedCaseInsensitiveContains("classe") }
+        let examples = summary == .classe
+            ? Array(remarks.filter(isAboutClass).prefix(12))
+            : select(from: remarks.filter { !isAboutClass($0) }, for: lines.joined(separator: " ") + " " + instruction, maxCount: 12)
         if !examples.isEmpty { variables["exemples"] = examples.map { "- " + $0.text }.joined(separator: "\n") }
         return PreparedPrompt(messages: [.user(try template.render(variables))], temperature: template.temperature)
     }

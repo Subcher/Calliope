@@ -13,6 +13,9 @@ public final class SequenceCours {
     public var notion: String = ""
     /// 3 ou 4.
     public var cycle: Int = 4
+    public var theme: String = ""
+    /// Tout ce que l'enseignant veut préciser : objectifs, œuvres, matériel, contraintes…
+    public var details: String = ""
     public var createdAt: Date = Date()
 
     @Relationship(deleteRule: .cascade, inverse: \Seance.sequence)
@@ -47,6 +50,8 @@ public final class Seance {
     public var title: String = "Nouvelle séance"
     /// Texte Markdown de la séance maître.
     public var content: String = ""
+    /// Texte remplacé par « Structurer les séances », pour pouvoir y revenir.
+    public var previousContent: String?
     public var createdAt: Date = Date()
     public var updatedAt: Date = Date()
     /// Ordre dans la séquence.
@@ -84,7 +89,21 @@ public final class Seance {
 
     public var context: SeanceContext? {
         guard let sequence, let number else { return nil }
-        return SeanceContext(cycle: sequence.cycle, notion: sequence.notion, number: number, count: sequence.seances.count)
+        return SeanceContext(cycle: sequence.cycle, notion: sequence.notion, number: number, count: sequence.seances.count,
+                             theme: sequence.theme, details: sequence.details)
+    }
+
+    /// Remplace le texte en gardant l'ancien.
+    public func replaceContent(with text: String) {
+        previousContent = content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : content
+        content = text
+        updatedAt = Date()
+    }
+
+    /// Revient au texte d'avant ; le texte actuel prend sa place, pour pouvoir changer d'avis.
+    public func restorePreviousContent() {
+        guard let previousContent else { return }
+        replaceContent(with: previousContent)
     }
 }
 
@@ -176,6 +195,31 @@ public final class ReferenceArtistique {
 
     public var isEmpty: Bool {
         (artist + title + date + notes).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Ajoute une seule fois les références de base. Supprimées, elles ne reviennent pas.
+    public static func seedDefaults(in context: ModelContext) {
+        let key = "referencesDeBaseAjoutees"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        func name(_ reference: ArtReference) -> String { (reference.artist + "|" + reference.title).lowercased() }
+        let known = Set(notebook(in: context).map(name))
+        let now = Date()
+        for (index, reference) in ArtReference.defaults.enumerated() where !known.contains(name(reference)) {
+            let item = ReferenceArtistique(notion: reference.notion)
+            item.artist = reference.artist
+            item.title = reference.title
+            item.date = reference.date
+            item.notes = reference.notes
+            // Garde l'ordre de la liste.
+            item.createdAt = now.addingTimeInterval(Double(index) / 1000)
+            context.insert(item)
+        }
+        do {
+            try context.save()
+            UserDefaults.standard.set(true, forKey: key)
+        } catch {
+            NSLog("Calliope : références de base non ajoutées : \(error.localizedDescription)")
+        }
     }
 
     /// Tout le carnet, sous une forme que l'on peut donner à l'IA.

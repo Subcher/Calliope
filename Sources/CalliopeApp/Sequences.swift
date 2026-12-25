@@ -75,41 +75,123 @@ struct SequenceForm: View {
     }
 }
 
-/// Page affichée quand on clique sur la séquence elle-même : ses séances.
+/// Page de la séquence : thème, informations, et « Structurer les séances ».
 struct SequenceOverview: View {
-    let sequence: SequenceCours
+    @Environment(AppModel.self) private var app
+    @Environment(\.modelContext) private var context
+    @Bindable var sequence: SequenceCours
     let onOpen: (Seance) -> Void
     let onAdd: () -> Void
     let onEdit: () -> Void
 
+    @State private var confirmsStructuring = false
+    @State private var message: String? = nil
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(sequence.notion).font(.title.bold())
-                Text("Cycle \(sequence.cycle) (\(SeanceContext.classes(ofCycle: sequence.cycle))), \(sequence.seances.count) h de cours")
-                    .foregroundStyle(.secondary)
-                ForEach(sequence.orderedSeances) { seance in
-                    Button { onOpen(seance) } label: {
-                        HStack {
-                            Text(seance.label)
-                            Spacer()
-                            if !seance.hasText { Text("vide").foregroundStyle(.secondary) }
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                        }
-                        .padding(10)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(sequence.notion).font(.title.bold())
+                    Text("Cycle \(sequence.cycle) (\(SeanceContext.classes(ofCycle: sequence.cycle))), \(sequence.seances.count) h de cours")
+                        .foregroundStyle(.secondary)
                 }
+
+                Text("Thème").font(.headline)
+                TextField("Par exemple : l'ombre comme personnage", text: $sequence.theme)
+                    .textFieldStyle(.roundedBorder)
+                Text("Informations pour l'IA").font(.headline)
+                TextEditor(text: $sequence.details)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
+                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.15)))
+                    .frame(height: 150)
+                Text("Objectifs, production finale, œuvres, matériel disponible, contraintes de la classe…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                structureButton
+
+                Divider()
+                Text("Séances").font(.headline)
+                ForEach(sequence.orderedSeances) { row($0) }
                 HStack {
                     Button("Ajouter une séance", action: onAdd)
                     Button("Modifier la séquence…", action: onEdit)
                 }
             }
             .padding(24)
-            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: 680, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var structureButton: some View {
+        let empty = sequence.orderedSeances.filter { !$0.hasText }
+        let written = sequence.seances.count - empty.count
+        return VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if written > 0 { confirmsStructuring = true } else { structure(empty) }
+            } label: {
+                Label("Structurer les séances", systemImage: "sparkles")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(app.isBusy || sequence.seances.isEmpty || !hasMaterial)
+            .confirmationDialog("\(written) séance(s) contiennent déjà du texte", isPresented: $confirmsStructuring) {
+                if !empty.isEmpty {
+                    Button("Écrire seulement les séances vides (\(empty.count))") { structure(empty) }
+                }
+                Button("Réécrire toutes les séances") { structure(sequence.orderedSeances) }
+            } message: {
+                Text("L'IA part du texte existant pour les réécrire. Vous pourrez revenir au texte d'avant depuis cette page.")
+            }
+            Text(hasMaterial
+                ? "L'IA prépare d'abord le plan de la séquence, puis écrit chaque séance de 1 heure. Comptez une à quelques minutes par séance."
+                : "Écrivez d'abord un thème ou des informations.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let message {
+                Text(message).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var hasMaterial: Bool {
+        !(sequence.theme + sequence.details).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || sequence.seances.contains(where: \.hasText)
+    }
+
+    private func structure(_ seances: [Seance]) {
+        try? context.save()
+        message = app.structure(sequence, seances: seances, in: context)
+    }
+
+    private func row(_ seance: Seance) -> some View {
+        HStack {
+            Button { onOpen(seance) } label: {
+                HStack {
+                    Text(seance.label)
+                    Spacer()
+                    if app.structuring.isWriting(seance.id) {
+                        ProgressView().controlSize(.small)
+                    } else if !seance.hasText {
+                        Text("vide").foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }
+                .padding(10)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if seance.previousContent != nil {
+                Button { seance.restorePreviousContent() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .disabled(app.structuring.isRunning)
+                    .help("Revenir au texte d'avant la structuration (recliquez pour annuler)")
+            }
         }
     }
 }

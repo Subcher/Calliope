@@ -45,7 +45,12 @@ struct ContentView: View {
                 }
         } detail: {
             detail
-                .safeAreaInset(edge: .bottom, spacing: 0) { AdaptationBar() }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 0) {
+                        StructuringBar()
+                        AdaptationBar()
+                    }
+                }
                 .inspector(isPresented: $showAssistant) {
                     AssistantPanel()
                         .inspectorColumnWidth(min: 300, ideal: 360, max: 520)
@@ -85,6 +90,7 @@ struct ContentView: View {
         }
         .onAppear {
             GroupSettingsSheet.seedDefaults(in: context)
+            ReferenceArtistique.seedDefaults(in: context)
             if selection == nil { selection = seances.first?.id }
             if let sequence = selectedSeance?.sequence { expanded.insert(sequence.id) }
         }
@@ -176,6 +182,7 @@ struct ContentView: View {
                 onAdd: { addSeance(to: sequence) },
                 onEdit: { form = FormRequest(sequence: sequence) }
             )
+            .id(sequence.id)
         } else {
             ContentUnavailableView {
                 Label("Aucune séance sélectionnée", systemImage: "paintpalette")
@@ -252,7 +259,8 @@ struct ContentView: View {
         try? context.save()
         expanded.insert(sequence.id)
         version = nil
-        selection = sequence.orderedSeances.first?.id
+        // La page de la séquence : c'est là qu'on écrit le thème et qu'on structure les séances.
+        selection = sequence.id
     }
 
     /// Exporte la version affichée (original ou groupe) de la séance ou de toute la séquence.

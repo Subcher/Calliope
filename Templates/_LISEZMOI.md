@@ -25,8 +25,11 @@ Ce bloc n'apparaît que si la variable « document » est fournie.
 |---|---|---|
 | `systeme.md` | Prompt système commun à toutes les actions | aucune |
 | `structurer.md`, `reformuler.md`, `developper.md`, `raccourcir.md`, `exercices.md` | Actions de l'éditeur | `texte` (sélection, ou tout le document s'il n'y a pas de sélection), `portee`, `document` (document complet, seulement s'il y a une sélection) |
+| `plan-sequence.md` | Structurer les séances : plan de la séquence | `cycle`, `classes`, `notion`, `nombre`, `theme`, `informations`, `notes` (séances déjà commencées) |
+| `structurer-seance.md` | Structurer les séances : chaque séance | `plan`, `numero`, `texte` (s'il y en a) |
 | `adapter-niveau.md` | Variante pour un groupe de niveau | `seance_maitre`, `groupe_nom`, `groupe_description` |
 | `reformuler-remarque.md` | Reformuler une remarque de bulletin (n'utilise pas `systeme.md`) | `texte`, `consigne` (si vous en écrivez une), `remarques` (celles choisies dans votre liste) |
+| `appreciation-eleve.md` | Appréciation générale d'un élève (n'utilise pas `systeme.md`) | `remarques` (avec la matière), `nombre`, `consigne`, `exemples` |
 | `appreciation-classe.md` | Appréciation générale de la classe (n'utilise pas `systeme.md`) | `remarques` (celles des élèves, sans leurs noms), `nombre`, `consigne`, `exemples` (vos catégories « classe ») |
 | `synthese-recherche.md` | Résumé d'une recherche web | `requete`, `sources` |
 
