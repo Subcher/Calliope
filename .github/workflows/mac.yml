@@ -1,0 +1,90 @@
+# À chaque modification poussée sur main : compile et teste Calliope sur un Mac de GitHub, puis
+# publie l'app (.dmg pour l'installation, .zip pour la mise à jour automatique).
+#
+# La publication demande le secret CALLIOPE_SIGNING_CERT, créé par Scripts/create-release-cert.sh.
+name: Mac
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["README.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac
+  cancel-in-progress: false
+
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # le numéro de version est le nombre de commits
+
+      - name: Xcode
+        run: |
+          for version in 16.2 16.3 16.4; do
+            if [ -d "/Applications/Xcode_${version}.app" ]; then
+              sudo xcode-select -s "/Applications/Xcode_${version}.app"
+              break
+            fi
+          done
+          xcodebuild -version && swift --version
+
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: build-${{ runner.os }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+          restore-keys: build-${{ runner.os }}-${{ hashFiles('Package.resolved') }}-
+
+      - name: Compilation
+        run: Scripts/ci-run.sh swift build -c release --product Calliope
+
+      - name: Tests
+        run: Scripts/ci-run.sh swift test
+
+      - name: Certificat
+        id: cert
+        env:
+          SIGNING_CERT: ${{ secrets.CALLIOPE_SIGNING_CERT }}
+        run: |
+          if [ -z "$SIGNING_CERT" ]; then
+            echo "::notice::Secret CALLIOPE_SIGNING_CERT absent : l'app est vérifiée mais pas publiée (Scripts/create-release-cert.sh)."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/calliope.keychain-db"
+          PASSWORD="$(uuidgen)"
+          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+          printf '%s' "${SIGNING_CERT#*:}" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "${SIGNING_CERT%%:*}" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db"
+          security find-identity -p codesigning | grep -qF '"Calliope Release"'
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Application
+        run: Scripts/ci-run.sh Scripts/make-app.sh
+
+      - name: Fichiers d'installation
+        run: Scripts/ci-run.sh Scripts/make-dmg.sh
+
+      - name: Publication
+        if: steps.cert.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Jamais une app sans la bonne signature : les Mac installés la refuseraient.
+          codesign -dvv build/Calliope.app 2>&1 | grep -qF 'Authority=Calliope Release'
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' build/Calliope.app/Contents/Info.plist)"
+          PREVIOUS="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          git log --no-merges --format='- %s' ${PREVIOUS:+"$PREVIOUS"..HEAD} | head -20 > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" build/Calliope.dmg build/Calliope.zip \
+            --target "$GITHUB_SHA" --title "Calliope $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest

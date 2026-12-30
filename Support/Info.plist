@@ -8,6 +8,8 @@
 	<string>Calliope</string>
 	<key>CFBundleExecutable</key>
 	<string>Calliope</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>local.calliope.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
