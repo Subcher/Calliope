@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: mac
-  cancel-in-progress: false
+  cancel-in-progress: true # une modification plus récente remplace la compilation en cours
 
 jobs:
   app:
