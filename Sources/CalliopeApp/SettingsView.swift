@@ -16,6 +16,8 @@ struct SettingsView: View {
                 .tabItem { Label("Bulletins", systemImage: "text.bubble") }
             TemplateSettings()
                 .tabItem { Label("Prompts", systemImage: "doc.text") }
+            UpdateSettings()
+                .tabItem { Label("Mises à jour", systemImage: "arrow.down.circle") }
         }
         .frame(width: 640, height: 560)
     }
@@ -150,6 +152,24 @@ private struct BulletinSettings: View {
             }
             Section {
                 Button("Ouvrir mes remarques…") { app.bulletins.showRemarks() }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct UpdateSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var app = app
+        Form {
+            Section {
+                LabeledContent("Version", value: UpdateModel.version)
+                Toggle("Rechercher automatiquement les mises à jour", isOn: $app.settings.checksForUpdates)
+                Button("Rechercher maintenant") { app.updates.check(quietly: false) }
+            } footer: {
+                Text("Calliope demande à GitHub le numéro de la dernière version, sans rien envoyer de vos séances. Rien ne s'installe sans votre accord ; le résultat s'affiche en bas de la fenêtre principale.")
             }
         }
         .formStyle(.grouped)

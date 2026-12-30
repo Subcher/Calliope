@@ -52,6 +52,10 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// Nombre maximal de caractères conservés par page web avant résumé.
     public var searchMaxCharactersPerPage: Int
 
+    // MARK: Mises à jour
+    /// Chercher une nouvelle version au lancement, puis chaque jour.
+    public var checksForUpdates: Bool
+
     // MARK: Fichiers
     /// Dossier des templates de prompts ; `nil` = dossier par défaut dans Application Support.
     public var templatesDirectory: URL?
@@ -73,6 +77,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         selectionButtonEnabled: Bool = true,
         searchMaxResults: Int = 5,
         searchMaxCharactersPerPage: Int = 6000,
+        checksForUpdates: Bool = true,
         templatesDirectory: URL? = nil
     ) {
         self.ollamaBaseURL = ollamaBaseURL
@@ -91,6 +96,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.selectionButtonEnabled = selectionButtonEnabled
         self.searchMaxResults = searchMaxResults
         self.searchMaxCharactersPerPage = searchMaxCharactersPerPage
+        self.checksForUpdates = checksForUpdates
         self.templatesDirectory = templatesDirectory
     }
 
@@ -114,6 +120,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         selectionButtonEnabled = try c.decodeIfPresent(Bool.self, forKey: .selectionButtonEnabled) ?? d.selectionButtonEnabled
         searchMaxResults = try c.decodeIfPresent(Int.self, forKey: .searchMaxResults) ?? d.searchMaxResults
         searchMaxCharactersPerPage = try c.decodeIfPresent(Int.self, forKey: .searchMaxCharactersPerPage) ?? d.searchMaxCharactersPerPage
+        checksForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checksForUpdates) ?? d.checksForUpdates
         templatesDirectory = try c.decodeIfPresent(URL.self, forKey: .templatesDirectory)
     }
 

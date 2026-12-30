@@ -40,6 +40,9 @@ final class AppModel {
     let dictation: DictationController
     /// Bulle et reformulation des remarques de bulletin, par-dessus les autres apps.
     let bulletins = BulletinAssistant()
+    let updates = UpdateModel()
+    let setup = SetupModel()
+    private(set) var isOllamaRunning = false
 
     @ObservationIgnored private let fnMonitor: FnKeyMonitor
     @ObservationIgnored private var trustPolling: Task<Void, Never>?
@@ -74,8 +77,10 @@ final class AppModel {
     func start(container: ModelContainer) {
         guard !started else { return }
         started = true
-        dictation.preloadModel()
-        Task { await refreshModels() }
+        dictation.isModelDownloaded = { [weak self] in self?.isDictationModelDownloaded ?? false }
+        if isDictationModelDownloaded { dictation.preloadModel() }
+        Task { await setup.checkAtLaunch(self) }
+        updates.start { [weak self] in self?.settings.checksForUpdates ?? false }
         configureHotkey()
         bulletins.start(app: self, container: container)
         // Liste des polices préparée d'avance : la première sélection de texte n'attend pas.
@@ -96,16 +101,18 @@ final class AppModel {
     /// Le modèle travaille déjà (assistant, séquence, adaptation ou bulletin) : une demande à la fois.
     var isBusy: Bool { assistant.isRunning || adaptation.isRunning || structuring.isRunning || bulletins.isWriting }
 
+    var isModelInstalled: Bool {
+        installedModels.contains { $0.name == llmModel || $0.name == llmModel + ":latest" }
+    }
+
     func refreshModels() async {
         do {
             installedModels = try await provider.availableModels()
-            ollamaProblem = nil
-            if !installedModels.isEmpty,
-               !installedModels.contains(where: { $0.name == llmModel || $0.name == llmModel + ":latest" }) {
-                ollamaProblem = LLMError.modelNotFound(llmModel).localizedDescription
-            }
+            isOllamaRunning = true
+            ollamaProblem = isModelInstalled ? nil : LLMError.modelNotFound(llmModel).localizedDescription
         } catch {
             installedModels = []
+            isOllamaRunning = false
             ollamaProblem = error.localizedDescription
         }
     }
@@ -256,6 +263,14 @@ final class AppModel {
     }
 
     // MARK: Réglages
+
+    private var whisperSettings: WhisperKitTranscriber.Configuration {
+        Self.whisperConfiguration(settings, system: system, paths: paths)
+    }
+
+    var isDictationModelDownloaded: Bool { WhisperKitTranscriber.isDownloaded(whisperSettings) }
+
+    var dictationModelSize: String { whisperSettings.model.contains("632MB") ? "environ 630 Mo" : "environ 1,6 Go" }
 
     static func whisperConfiguration(_ settings: AppSettings, system: SystemInfo, paths: AppPaths) -> WhisperKitTranscriber.Configuration {
         WhisperKitTranscriber.Configuration(

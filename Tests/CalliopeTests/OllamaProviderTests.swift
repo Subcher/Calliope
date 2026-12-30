@@ -1,4 +1,5 @@
 import Foundation
+import CalliopeCore
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -161,5 +162,59 @@ struct OllamaProviderTests {
         }
         let loaded = try await OllamaProvider(http: http).loadedModels()
         #expect(loaded == [OllamaLoadedModel(name: "gemma4:12b", sizeBytes: 9_000_000_000, gpuBytes: 9_000_000_000)])
+    }
+}
+
+@Suite("Installation et mise à jour")
+struct SetupTests {
+    @Test func releaseFromGitHub() throws {
+        func json(_ tag: String, _ asset: String, _ url: String) -> Data {
+            Data(#"{"tag_name":"\#(tag)","body":"- Notes","html_url":"https://github.com/a/b","assets":[{"name":"\#(asset)","browser_download_url":"\#(url)"}]}"#.utf8)
+        }
+        let release = try AppRelease.parse(json("v1.0.123", "Calliope.zip", "https://github.com/a/b/Calliope.zip"))
+        #expect(release?.build == 123)
+        #expect(release?.version == "1.0.123")
+        #expect(try AppRelease.parse(json("v1.0.123", "Autre.zip", "https://github.com/a/b/Autre.zip")) == nil)
+        #expect(try AppRelease.parse(json("v1.0.123", "Calliope.zip", "https://ailleurs.example/Calliope.zip")) == nil)
+        #expect(try AppRelease.parse(json("beta", "Calliope.zip", "https://github.com/a/b/Calliope.zip")) == nil)
+    }
+
+    @Test func pullAddsUpEveryFile() async throws {
+        let http = FakeHTTPClient { _ in
+            .init(body: """
+            {"status":"pulling manifest"}
+            {"status":"pulling a","digest":"a","total":100,"completed":40}
+            {"status":"pulling a","digest":"a","total":100,"completed":100}
+            {"status":"pulling b","digest":"b","total":50,"completed":50}
+            {"status":"verifying sha256 digest"}
+            {"status":"success"}
+            """)
+        }
+        var updates: [OllamaPullProgress] = []
+        for try await update in OllamaProvider().pull("gemma4:12b", http: http) { updates.append(update) }
+        #expect(updates[1] == OllamaPullProgress(completed: 40, total: 100, isVerifying: false))
+        #expect(updates[4] == OllamaPullProgress(completed: 150, total: 150, isVerifying: true))
+        let sent = try #require(http.recordedRequests.first)
+        #expect(sent.url?.path == "/api/pull")
+        #expect(String(decoding: sent.httpBody ?? Data(), as: UTF8.self) == #"{"model":"gemma4:12b"}"#)
+    }
+
+    @Test func interruptedOrRefusedPullFails() async {
+        for body in [#"{"status":"pulling a","digest":"a","total":100,"completed":40}"#, #"{"error":"no space left"}"#] {
+            let http = FakeHTTPClient { _ in .init(body: body) }
+            await #expect(throws: LLMError.self) {
+                for try await _ in OllamaProvider().pull("m", http: http) {}
+            }
+        }
+    }
+
+    @Test func modelSizeIsKnownBeforeDownloading() async {
+        #expect(OllamaModelSize.manifestURL(for: "gemma4:12b")?.absoluteString == "https://registry.ollama.ai/v2/library/gemma4/manifests/12b")
+        #expect(OllamaModelSize.manifestURL(for: "moi/modele")?.absoluteString == "https://registry.ollama.ai/v2/moi/modele/manifests/latest")
+        let found = FakeHTTPClient { _ in .init(body: #"{"layers":[{"size":7000},{"size":500}]}"#) }
+        #expect(await OllamaModelSize.fetch("gemma4:12b", http: found) == 7500)
+        let broken = FakeHTTPClient { _ in .init(body: "?") }
+        #expect(await OllamaModelSize.fetch("gemma4:12b", http: broken) == 7_600_000_000)
+        #expect(await OllamaModelSize.fetch("inconnu", http: broken) == nil)
     }
 }

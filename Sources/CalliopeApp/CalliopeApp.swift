@@ -56,6 +56,13 @@ struct CalliopeApp: App {
                     }
                 }
             }
+            CommandGroup(after: .appInfo) {
+                Button("Rechercher les mises à jour…") { model.updates.check(quietly: false) }
+                Button("Vérifier l'installation…") {
+                    model.setup.isPresented = true
+                    Task { await model.setup.refresh() }
+                }
+            }
             ExportCommands()
             CommandMenu("Dictée") {
                 Button("Dicter / arrêter") { model.dictation.toggle() }

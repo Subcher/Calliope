@@ -47,6 +47,7 @@ struct ContentView: View {
             detail
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 0) {
+                        UpdateBar()
                         StructuringBar()
                         AdaptationBar()
                     }
@@ -73,6 +74,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showGroups) { GroupSettingsSheet() }
         .sheet(isPresented: $showReferences) { ReferencesSheet() }
+        .sheet(isPresented: Binding(get: { app.setup.isPresented }, set: { app.setup.isPresented = $0 })) { SetupView() }
         .focusedSceneValue(\.exportPDF, { exportPDF(wholeSequence: false) })
         .alert("Export en PDF", isPresented: Binding(get: { exportMessage != nil }, set: { if !$0 { exportMessage = nil } })) {
             Button("OK") {}

@@ -36,6 +36,7 @@ final class DictationController {
     private(set) var message: String?
 
     @ObservationIgnored private let transcriber: WhisperKitTranscriber
+    @ObservationIgnored var isModelDownloaded: @MainActor () -> Bool = { true }
     @ObservationIgnored private let editor: EditorProxy
     @ObservationIgnored private let recorder = MicrophoneRecorder()
     @ObservationIgnored private var detector = TapToggleDetector()
@@ -58,15 +59,18 @@ final class DictationController {
     // MARK: Commandes
 
     func preloadModel() {
-        let transcriber = self.transcriber
-        Task {
-            do {
-                try await transcriber.prepare()
-                modelReady = true
-                modelProblem = nil
-            } catch {
-                modelProblem = error.localizedDescription
-            }
+        Task { try? await loadModel() }
+    }
+
+    /// Prépare le modèle ; le télécharge d'abord s'il n'est pas sur ce Mac.
+    func loadModel() async throws {
+        do {
+            try await transcriber.prepare()
+            modelReady = true
+            modelProblem = nil
+        } catch {
+            modelProblem = error.localizedDescription
+            throw error
         }
     }
 
@@ -95,6 +99,11 @@ final class DictationController {
 
     private func start() {
         guard phase == .idle else { return }
+        // Jamais de gros téléchargement sans l'avoir proposé.
+        guard isModelDownloaded() else {
+            show("Le modèle de dictée n'est pas installé : dans Calliope, menu Calliope › Vérifier l'installation.", seconds: 8)
+            return
+        }
         switch MicrophoneRecorder.authorization {
         case .authorized:
             break

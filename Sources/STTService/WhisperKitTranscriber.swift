@@ -100,6 +100,11 @@ public actor WhisperKitTranscriber: SpeechToText {
         try AudioProcessor.loadAudioAsFloatArray(fromPath: path)
     }
 
+    /// Le modèle est-il déjà sur ce Mac ? Sinon, `prepare()` le télécharge.
+    public static func isDownloaded(_ configuration: Configuration) -> Bool {
+        cachedModelFolder(model: configuration.model, downloadBase: configuration.downloadBase) != nil
+    }
+
     // MARK: Interne
 
     private func loadedPipeline() async throws -> WhisperKit {

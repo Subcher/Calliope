@@ -120,6 +120,7 @@ struct AssistantPanel: View {
                     .font(.callout)
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
+                Button("Installer…") { app.setup.isPresented = true }
             }
             actions(disabled: app.isBusy || !app.editor.isAttached)
             Divider()
