@@ -7,7 +7,7 @@ Application macOS personnelle pour préparer des séances d'**arts plastiques** 
 - recherche web avec sources citées (Tavily) ;
 - variantes d'une même séance pour des **groupes de niveau**.
 
-Usage personnel uniquement : pas de distribution, pas de notarisation, pas d'App Store.
+Usage personnel : l'app est publiée sur GitHub, sans notarisation Apple ni App Store.
 
 ## État d'avancement
 
@@ -24,7 +24,35 @@ Usage personnel uniquement : pas de distribution, pas de notarisation, pas d'App
 > propre à macOS (SwiftUI, SwiftData, AVFoundation, WhisperKit, Trousseau) n'a **pas encore été
 > compilé** : attendez-vous à quelques corrections lors de la première compilation sur le Mac.
 
-## Prérequis
+## Installer l'app
+
+Il faut un Mac Apple Silicon et macOS 14 ou plus récent. Ni Xcode ni Terminal.
+
+1. Téléchargez **Calliope.dmg** sur la [page des versions](https://github.com/Subcher/Calliope/releases/latest).
+2. Ouvrez-le et glissez **Calliope** dans **Applications**.
+3. Ouvrez Calliope. À la première ouverture, macOS la bloque, car elle n'est pas validée par Apple :
+   Réglages Système › Confidentialité et sécurité › « Ouvrir quand même ».
+4. Une fenêtre vérifie ce qu'il faut (Ollama, le modèle d'IA, le modèle de dictée, le micro et
+   l'Accessibilité) et propose d'installer ce qui manque, avec la taille de chaque téléchargement.
+   Pour la retrouver : menu Calliope › « Vérifier l'installation… ».
+
+**Mises à jour.** Calliope cherche une nouvelle version au lancement puis chaque jour, et propose de
+l'installer en bas de la fenêtre. Une mise à jour signée par un autre certificat est refusée. Réglages ›
+Mises à jour permet d'arrêter la recherche automatique.
+
+### Publier les versions (une seule fois)
+
+`.github/workflows/mac.yml` compile, teste et publie l'app à chaque modification poussée sur `main`.
+La publication demande un certificat, toujours le même. Sur le Mac :
+
+```bash
+Scripts/create-release-cert.sh
+```
+
+Le script crée « Calliope Release », copie le secret et ouvre la page GitHub où le coller sous le nom
+`CALLIOPE_SIGNING_CERT`. Sans ce secret, l'app est compilée et testée, mais pas publiée.
+
+## Prérequis pour développer
 
 - macOS 14.5 (Sonoma) ou plus récent, Mac Apple Silicon. Machine de développement :
   MacBook Air M3, 16 Go de RAM, macOS 14.5.
@@ -53,7 +81,7 @@ xcodebuild -version && swift --version
 ollama --version && ollama list
 ```
 
-## Installation
+## Compiler soi-même
 
 ```bash
 git clone https://github.com/Subcher/Calliope.git
@@ -326,6 +354,8 @@ Les prompts sont des fichiers Markdown modifiables, recopiés au premier lanceme
   300 caractères pour éviter d'envoyer une séance par erreur (`SearchQueryPolicy`). Les pages
   trouvées sont lues et résumées localement, et les sources (titres et URLs) sont toujours
   affichées.
+- **Installation et mises à jour** : Calliope contacte GitHub (nouvelle version, Ollama), le catalogue
+  d'Ollama (modèle et sa taille) et Hugging Face (modèle de dictée). Rien de vos séances n'est envoyé.
 - **Clé Tavily** : stockée dans le Trousseau macOS, jamais dans les fichiers de réglages.
 
 ## Choix techniques vérifiés (décembre 2026)
