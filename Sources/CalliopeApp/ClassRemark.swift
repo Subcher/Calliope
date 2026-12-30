@@ -4,6 +4,7 @@ import ApplicationServices
 import Observation
 import SwiftUI
 import AppLogic
+import LLMService
 
 /// Lit le texte de la page web affichée, par l'accessibilité (sans rien modifier).
 enum PageReader {

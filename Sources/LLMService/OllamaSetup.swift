@@ -11,6 +11,12 @@ public struct OllamaPullProgress: Sendable, Equatable {
     /// Tout est téléchargé, Ollama vérifie les fichiers.
     public var isVerifying: Bool
 
+    public init(completed: Int64, total: Int64, isVerifying: Bool) {
+        self.completed = completed
+        self.total = total
+        self.isVerifying = isVerifying
+    }
+
     public var fraction: Double { total > 0 ? min(1, Double(completed) / Double(total)) : 0 }
 }
 
