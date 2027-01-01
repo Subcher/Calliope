@@ -13,7 +13,8 @@ import Persistence
 final class StructuringModel {
     struct Job {
         let seanceID: UUID
-        let context: SeanceContext
+        /// Complété par les éléments du programme choisis dans le plan.
+        var context: SeanceContext
         /// Texte au lancement : les notes de l'enseignant, et de quoi repérer une modification.
         let text: String
     }
@@ -38,6 +39,7 @@ final class StructuringModel {
 
     func start(
         sequenceID: UUID, jobs: [Job], plan: PreparedPrompt,
+        program: SchoolProgram?, offeredQuestions: [String],
         prompt: @escaping (_ job: Job, _ plan: String) throws -> PreparedPrompt,
         provider: any LLMProvider,
         request: @escaping (_ prompt: PreparedPrompt, _ isPlan: Bool) -> LLMRequest,
@@ -53,13 +55,16 @@ final class StructuringModel {
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                let outline = AIMarkdown.normalize(try await self.write(request(plan, true), provider: provider).text)
-                for (index, job) in jobs.enumerated() {
+                let answer = AIMarkdown.normalize(try await self.write(request(plan, true), provider: provider).text)
+                let outline = SequencePlan(answer: answer, program: program, offeredQuestions: offeredQuestions)
+                for (index, original) in jobs.enumerated() {
+                    var job = original
+                    job.context.program = job.context.program.completed(by: outline.choices[job.context.number] ?? ProgramChoice())
                     try Task.checkCancellation()
                     self.begin(.seance(index))
-                    let answer = try await self.write(request(try prompt(job, outline), false), provider: provider)
+                    let answer = try await self.write(request(try prompt(job, outline.text), false), provider: provider)
                     try Task.checkCancellation()
-                    self.save(answer.text, truncated: answer.truncated, for: job, in: store)
+                    self.save(answer.text, truncated: answer.truncated, for: job, program: program, in: store)
                     self.finishedCount += 1
                 }
             } catch {
@@ -96,7 +101,7 @@ final class StructuringModel {
         return (text, truncated)
     }
 
-    private func save(_ answer: String, truncated: Bool, for job: Job, in store: ModelContext) {
+    private func save(_ answer: String, truncated: Bool, for job: Job, program: SchoolProgram?, in store: ModelContext) {
         let name = "Séance \(job.context.number)"
         do {
             guard let seance = try store.fetch(FetchDescriptor<Seance>()).first(where: { $0.id == job.seanceID }) else {
@@ -108,9 +113,15 @@ final class StructuringModel {
                 return
             }
             let (title, body) = AIMarkdown.splitTitle(AIMarkdown.normalize(answer))
-            seance.replaceContent(with: body)
+            // Le texte officiel est recopié par Calliope, pas par l'IA.
+            seance.replaceContent(with: program?.writing(job.context.program, into: body) ?? body)
+            // Un choix fait pendant la rédaction passe avant.
+            if program != nil, seance.programChoice.isEmpty { seance.programChoice = job.context.program }
             if let title, seance.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { seance.title = title }
             try store.save()
+            if program != nil, job.context.program.skills.isEmpty {
+                problems.append("\(name) : l'IA n'a pas choisi de compétences. Choisissez-les depuis la page de la séquence.")
+            }
             if truncated {
                 problems.append("\(name) : texte coupé, la limite de longueur est atteinte (Réglages › Modèle).")
             }

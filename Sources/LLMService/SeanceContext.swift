@@ -10,8 +10,11 @@ public struct SeanceContext: Sendable, Equatable {
     /// Thème et informations écrits par l'enseignant dans la séquence.
     public var theme: String
     public var details: String
+    /// Compétences et questionnements du programme choisis pour cette séance.
+    public var program: ProgramChoice
 
-    public init(cycle: Int, notion: String, number: Int, count: Int, theme: String = "", details: String = "") {
+    public init(cycle: Int, notion: String, number: Int, count: Int, theme: String = "", details: String = "", program: ProgramChoice = ProgramChoice()) {
+        self.program = program
         self.cycle = cycle
         self.notion = notion
         self.number = number

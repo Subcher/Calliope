@@ -58,7 +58,14 @@ public struct PromptBuilder: Sendable {
     /// Carnet de références de l'enseignant ; seules celles utiles à la demande sont envoyées.
     public var references: [ArtReference]
 
-    public init(library: TemplateLibrary, context: SeanceContext? = nil, references: [ArtReference] = [], maxDocumentCharacters: Int = 16_000) {
+    /// Programme officiel du cycle ; seuls les éléments utiles à la demande sont envoyés.
+    public var program: SchoolProgram?
+
+    public init(
+        library: TemplateLibrary, context: SeanceContext? = nil, references: [ArtReference] = [],
+        program: SchoolProgram? = nil, maxDocumentCharacters: Int = 16_000
+    ) {
+        self.program = program
         self.library = library
         self.context = context
         self.references = references
@@ -107,6 +114,13 @@ public struct PromptBuilder: Sendable {
             >>>
             """
         }
+        if let program, action != .reformuler, action != .raccourcir {
+            if let choice = context?.program, !choice.isEmpty {
+                prompt.messages[0].content += "\n\n" + program.seanceText(choice)
+            } else if action == .structurer {
+                prompt.messages[0].content += "\n\n" + program.allSkillsText()
+            }
+        }
         // Reformuler ou raccourcir n'ajoute pas de référence, sauf si l'enseignant en demande une.
         let mentionedOnly = instruction.isEmpty && (action == .reformuler || action == .raccourcir)
         return completed(prompt, text: document + "\n" + instruction, mentionedOnly: mentionedOnly)
@@ -117,7 +131,13 @@ public struct PromptBuilder: Sendable {
     /// - Parameters:
     ///   - sequence: contexte d'une séance quelconque de la séquence (son numéro n'est pas utilisé).
     ///   - notes: séances qui contiennent déjà du texte, par numéro.
-    public func buildPlan(sequence: SeanceContext, notes: [(number: Int, title: String, text: String)]) throws -> PreparedPrompt {
+    ///   - questions: questionnements du programme parmi lesquels l'IA choisit.
+    ///   - chosen: éléments du programme déjà choisis par l'enseignant, par numéro de séance.
+    ///   - covered: éléments déjà travaillés dans les autres séquences du cycle (« C1.2 », « Q2.1 »).
+    public func buildPlan(
+        sequence: SeanceContext, notes: [(number: Int, title: String, text: String)],
+        questions: [SchoolProgram.Question] = [], chosen: [Int: ProgramChoice] = [:], covered: Set<String> = []
+    ) throws -> PreparedPrompt {
         var variables = [
             "cycle": String(sequence.cycle),
             "classes": SeanceContext.classes(ofCycle: sequence.cycle),
@@ -132,6 +152,9 @@ public struct PromptBuilder: Sendable {
         var builder = self
         builder.context = nil
         var prompt = try builder.build(templateID: Self.planTemplateID, variables: variables)
+        if let program {
+            prompt.messages[1].content += "\n\n" + program.planText(offered: questions, chosen: chosen, covered: covered, count: sequence.count)
+        }
         let selected = ArtReferenceSelector.select(
             from: references, text: sequence.theme + "\n" + sequence.details, sequenceNotion: sequence.notion
         )
@@ -144,7 +167,10 @@ public struct PromptBuilder: Sendable {
         var variables = ["plan": plan, "numero": String(context?.number ?? 1)]
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { variables["texte"] = truncate(text) }
-        let prompt = try build(templateID: Self.seanceTemplateID, variables: variables)
+        var prompt = try build(templateID: Self.seanceTemplateID, variables: variables)
+        if let program, let choice = context?.program, !choice.isEmpty {
+            prompt.messages[0].content += "\n\n" + program.seanceText(choice)
+        }
         return completed(prompt, text: plan + "\n" + text, mentionedOnly: false)
     }
 

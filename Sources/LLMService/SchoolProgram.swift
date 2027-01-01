@@ -86,11 +86,11 @@ public struct SchoolProgram: Sendable, Equatable {
         return (line[..<open].trimmingCharacters(in: .whitespaces), marks)
     }
 
-    /// Questionnements liés à une notion, ceux qui parlent du thème en premier.
-    public func questions(for notion: ArtNotion, theme: String) -> [Question] {
+    /// Questionnements liés à une notion (tous si elle est inconnue), ceux qui parlent du thème en premier.
+    public func questions(for notion: ArtNotion?, theme: String) -> [Question] {
         let words = Self.words(theme)
         return questions.enumerated()
-            .filter { $0.element.notions.contains(notion) }
+            .filter { notion.map($0.element.notions.contains) ?? true }
             .map { (offset: $0.offset, question: $0.element, score: words.intersection(Self.words($0.element.title + " " + $0.element.text)).count) }
             .sorted { ($1.score, $0.offset) < ($0.score, $1.offset) }
             .map(\.question)

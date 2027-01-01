@@ -59,6 +59,8 @@ if [ -f Support/AppIcon.png ]; then
 fi
 # Templates par défaut, recopiés dans ~/Library/Application Support/Calliope/Templates au lancement.
 cp -R Templates "$APP/Contents/Resources/Templates"
+# Programmes scolaires officiels ; les corrections de l'enseignant sont gardées ailleurs.
+cp -R Programmes "$APP/Contents/Resources/Programmes"
 # Polices livrées avec Calliope (OpenDyslexic, licence SIL OFL).
 cp -R Fonts "$APP/Contents/Resources/Fonts"
 # Ressources éventuelles produites par SwiftPM pour les dépendances.

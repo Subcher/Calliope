@@ -148,6 +148,13 @@ Au premier lancement de la dictée, macOS demande l'accès au micro.
   cycle, la notion et le numéro de la séance. Les séances d'avant restent dans « Séances sans
   séquence ». La base d'avant ce changement est copiée une fois dans
   `~/Library/Application Support/Calliope/Sauvegarde avant séquences`.
+- **Programme scolaire** (cycle 4 ; le cycle 3 viendra plus tard) : sur la page de la séquence, cochez les
+  questionnements à travailler, ou laissez l'IA choisir parmi ceux de la notion. L'IA associe 2 à 4
+  compétences à chaque séance ; elle ne donne que leurs numéros, et Calliope recopie le texte officiel
+  sous « Compétences visées ». Le bouton « Compétences » de chaque séance permet de vérifier et de
+  corriger ce choix. Calliope signale ce qui n'est pas encore travaillé dans vos autres séquences du
+  cycle. Le menu Programme affiche le texte complet et permet de le corriger ; vos corrections sont dans
+  `~/Library/Application Support/Calliope/Programmes` et les mises à jour ne les remplacent pas.
 - **Structurer les séances** : cliquez sur la séquence dans la barre latérale, écrivez le thème et les
   informations utiles, puis « Structurer les séances ». L'IA prépare un plan (avec réflexion), puis écrit
   chaque séance. Si des séances contiennent déjà du texte, Calliope demande s'il faut les garder ou les

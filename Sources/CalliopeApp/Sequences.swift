@@ -86,6 +86,7 @@ struct SequenceOverview: View {
 
     @State private var confirmsStructuring = false
     @State private var message: String? = nil
+    @State private var programSeance: Seance?
 
     var body: some View {
         ScrollView {
@@ -111,6 +112,8 @@ struct SequenceOverview: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                SequenceProgramSection(sequence: sequence)
+
                 structureButton
 
                 Divider()
@@ -124,6 +127,9 @@ struct SequenceOverview: View {
             .padding(24)
             .frame(maxWidth: 680, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .sheet(item: $programSeance) { seance in
+            if let program = app.programs[sequence.cycle] { SeanceProgramSheet(seance: seance, program: program) }
         }
     }
 
@@ -169,6 +175,15 @@ struct SequenceOverview: View {
         message = app.structure(sequence, seances: seances, in: context)
     }
 
+    private func programButton(_ seance: Seance, _ program: SchoolProgram) -> some View {
+        let count = program.choice(for: seance).skills.count
+        return Button { programSeance = seance } label: {
+            Label(count == 0 ? "Compétences" : "\(count) compétence(s)", systemImage: count == 0 ? "circle.dashed" : "checkmark.seal")
+        }
+        .disabled(app.structuring.isRunning)
+        .help(count == 0 ? "Aucune compétence associée : l'IA les choisira, ou choisissez-les ici" : "Voir ou changer les compétences de cette séance")
+    }
+
     private func row(_ seance: Seance) -> some View {
         HStack {
             Button { onOpen(seance) } label: {
@@ -187,6 +202,7 @@ struct SequenceOverview: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            if let program = app.programs[sequence.cycle] { programButton(seance, program) }
             if seance.previousContent != nil {
                 Button { seance.restorePreviousContent() } label: { Image(systemName: "arrow.uturn.backward") }
                     .disabled(app.structuring.isRunning)

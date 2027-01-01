@@ -18,6 +18,8 @@ public struct AppPaths: Sendable {
     public var settingsFile: URL { root.appendingPathComponent("settings.json") }
     public var defaultTemplatesDirectory: URL { root.appendingPathComponent("Templates", isDirectory: true) }
     public var whisperModelsDirectory: URL { root.appendingPathComponent("WhisperModels", isDirectory: true) }
+    /// Corrections apportées aux programmes scolaires.
+    public var programsDirectory: URL { root.appendingPathComponent("Programmes", isDirectory: true) }
     /// Images ajoutées aux séances (référencées en `Images/…` dans le Markdown).
     public var imagesDirectory: URL { root.appendingPathComponent("Images", isDirectory: true) }
 

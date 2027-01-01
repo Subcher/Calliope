@@ -16,6 +16,8 @@ public final class SequenceCours {
     public var theme: String = ""
     /// Tout ce que l'enseignant veut préciser : objectifs, œuvres, matériel, contraintes…
     public var details: String = ""
+    /// Numéros des questionnements du programme cochés, séparés par des virgules.
+    public var programQuestionList: String = ""
     public var createdAt: Date = Date()
 
     @Relationship(deleteRule: .cascade, inverse: \Seance.sequence)
@@ -26,6 +28,11 @@ public final class SequenceCours {
         self.notion = notion
         self.cycle = cycle
         self.createdAt = Date()
+    }
+
+    public var programQuestions: [String] {
+        get { programQuestionList.split(separator: ",").map(String.init) }
+        set { programQuestionList = newValue.joined(separator: ",") }
     }
 
     public var orderedSeances: [Seance] {
@@ -52,6 +59,9 @@ public final class Seance {
     public var content: String = ""
     /// Texte remplacé par « Structurer les séances », pour pouvoir y revenir.
     public var previousContent: String?
+    /// Numéros des compétences et questionnements du programme, séparés par des virgules.
+    public var programSkillList: String = ""
+    public var programQuestionList: String = ""
     public var createdAt: Date = Date()
     public var updatedAt: Date = Date()
     /// Ordre dans la séquence.
@@ -68,6 +78,19 @@ public final class Seance {
         self.content = content
         self.createdAt = Date()
         self.updatedAt = Date()
+    }
+
+    public var programChoice: ProgramChoice {
+        get {
+            ProgramChoice(
+                skills: programSkillList.split(separator: ",").map(String.init),
+                questions: programQuestionList.split(separator: ",").map(String.init)
+            )
+        }
+        set {
+            programSkillList = newValue.skills.joined(separator: ",")
+            programQuestionList = newValue.questions.joined(separator: ",")
+        }
     }
 
     public func variante(for group: GroupeNiveau) -> Variante? {
@@ -90,7 +113,7 @@ public final class Seance {
     public var context: SeanceContext? {
         guard let sequence, let number else { return nil }
         return SeanceContext(cycle: sequence.cycle, notion: sequence.notion, number: number, count: sequence.seances.count,
-                             theme: sequence.theme, details: sequence.details)
+                             theme: sequence.theme, details: sequence.details, program: programChoice)
     }
 
     /// Remplace le texte en gardant l'ancien.

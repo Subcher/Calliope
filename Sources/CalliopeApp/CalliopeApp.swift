@@ -64,11 +64,18 @@ struct CalliopeApp: App {
                 }
             }
             ExportCommands()
+            ProgramCommands()
             CommandMenu("Dictée") {
                 Button("Dicter / arrêter") { model.dictation.toggle() }
                     .keyboardShortcut("d", modifiers: [.command, .shift])
             }
         }
+
+        Window("Programme officiel", id: ProgramWindow.id) {
+            ProgramWindow()
+                .environment(model)
+        }
+        .defaultSize(width: 800, height: 700)
 
         Settings {
             SettingsView()

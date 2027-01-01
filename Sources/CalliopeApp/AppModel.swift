@@ -24,6 +24,8 @@ final class AppModel {
 
     private(set) var templates: TemplateLibrary
     private(set) var provider: OllamaProvider
+    /// Programmes scolaires disponibles, par cycle.
+    private(set) var programs: [Int: SchoolProgram]
     private(set) var installedModels: [LLMModelInfo] = []
     /// Message si Ollama ne répond pas (affiché dans le panneau et les réglages).
     private(set) var ollamaProblem: String?
@@ -62,6 +64,8 @@ final class AppModel {
             _ = try? store.seedMissingTemplates(from: seed)
         }
         templates = store.load()
+        let programStore = ProgramStore(corrections: paths.programsDirectory)
+        programs = Dictionary(uniqueKeysWithValues: [3, 4].compactMap { cycle in programStore.load(cycle: cycle).map { (cycle, $0) } })
 
         provider = OllamaProvider(baseURL: settings.ollamaBaseURL, keepAlive: settings.llmKeepAlive)
         let transcriber = WhisperKitTranscriber(configuration: Self.whisperConfiguration(settings, system: system, paths: paths))
@@ -95,7 +99,10 @@ final class AppModel {
     var llmModel: String { settings.effectiveLLMModel(for: system) }
 
     func promptBuilder(in store: ModelContext) -> PromptBuilder {
-        PromptBuilder(library: templates, context: seanceContext, references: ReferenceArtistique.notebook(in: store))
+        PromptBuilder(
+            library: templates, context: seanceContext, references: ReferenceArtistique.notebook(in: store),
+            program: seanceContext.flatMap { programs[$0.cycle] }
+        )
     }
 
     /// Le modèle travaille déjà (assistant, séquence, adaptation ou bulletin) : une demande à la fois.
@@ -150,13 +157,25 @@ final class AppModel {
     func structure(_ sequence: SequenceCours, seances: [Seance], in store: ModelContext) -> String? {
         guard !isBusy else { return "Calliope écrit déjà un texte. Attendez la fin, puis recommencez." }
         guard let overview = sequence.orderedSeances.first?.context else { return nil }
-        let builder = promptBuilder(in: store)
+        var builder = promptBuilder(in: store)
+        let program = programs[sequence.cycle]
+        builder.program = program
         let notes = sequence.orderedSeances.filter(\.hasText).compactMap { seance in
             seance.number.map { (number: $0, title: seance.title, text: seance.content) }
         }
+        var offered = program?.offeredQuestions(selected: sequence.programQuestions, notion: sequence.notion, theme: sequence.theme) ?? []
+        var chosen: [Int: ProgramChoice] = [:]
+        for seance in sequence.orderedSeances {
+            if let number = seance.number, !seance.programChoice.isEmpty { chosen[number] = seance.programChoice }
+        }
+        // Un questionnement choisi pour une séance doit être décrit à l'IA, même s'il n'est pas coché ici.
+        let imposed = Set(chosen.values.flatMap(\.questions)).subtracting(offered.map(\.id))
+        offered += program?.questions.filter { imposed.contains($0.id) } ?? []
+        let others = (try? store.fetch(FetchDescriptor<SequenceCours>())) ?? []
+        let covered = program.map { Set($0.coverage(in: others, cycle: sequence.cycle, except: sequence).keys) } ?? []
         let plan: PreparedPrompt
         do {
-            plan = try builder.buildPlan(sequence: overview, notes: notes)
+            plan = try builder.buildPlan(sequence: overview, notes: notes, questions: offered, chosen: chosen, covered: covered)
         } catch {
             return error.localizedDescription
         }
@@ -165,8 +184,8 @@ final class AppModel {
         }
         let settings = self.settings, model = llmModel
         structuring.start(
-            sequenceID: sequence.id, jobs: jobs, plan: plan,
-            prompt: { job, plan in
+            sequenceID: sequence.id, jobs: jobs, plan: plan, program: program, offeredQuestions: offered.map(\.id),
+            prompt: { [builder] job, plan in
                 var builder = builder
                 builder.context = job.context
                 return try builder.buildSeance(plan: plan, text: job.text)
@@ -182,6 +201,23 @@ final class AppModel {
             store: store
         )
         return nil
+    }
+
+    // MARK: Programme scolaire
+
+    private var programStore: ProgramStore { ProgramStore(corrections: paths.programsDirectory) }
+
+    func isProgramCorrected(cycle: Int) -> Bool { programStore.isCorrected(cycle: cycle) }
+
+    func saveProgram(_ program: SchoolProgram, cycle: Int) throws {
+        let original = programStore.official(cycle: cycle) ?? program
+        try programStore.save(program.restoringEmptyPassages(from: original), cycle: cycle)
+        programs[cycle] = programStore.load(cycle: cycle)
+    }
+
+    func resetProgram(cycle: Int) throws {
+        try programStore.reset(cycle: cycle)
+        programs[cycle] = programStore.load(cycle: cycle)
     }
 
     // MARK: Groupes de niveau
